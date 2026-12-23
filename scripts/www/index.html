@@ -1,0 +1,3458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>铁及其化合物 · 价类二维图交互学习助手</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <!-- Three.js CDN for 3D Iron + Steam Experiment -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans SC -->
+  <link rel="preconnect" href="https://gs.jurieo.com/gemini/fonts-googleapis" />
+  <link rel="preconnect" href="https://gs.jurieo.com/gemini/fonts-gstatic" crossorigin />
+  <link href="https://gs.jurieo.com/gemini/fonts-googleapis/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans SC"', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    .lab-grid-bg {
+      background-color: #fbfdff;
+      background-image:
+        linear-gradient(to right, rgba(226, 232, 240, 0.45) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(226, 232, 240, 0.45) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+
+    /* 规范化学方程式：反应条件（△ / 高温 / 点燃等）位于等号正上方 */
+    .chem-eq-cond {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      vertical-align: middle;
+      margin: 0 0.32em;
+      line-height: 1;
+      transform: translateY(-0.22em);
+    }
+    .chem-eq-cond .cond-top {
+      font-size: 0.72em;
+      line-height: 1.15;
+      padding: 0 0.25em;
+      white-space: nowrap;
+      font-family: "Noto Sans SC", "Inter", sans-serif;
+    }
+    .chem-eq-cond .eq-bar {
+      display: block;
+      width: 100%;
+      min-width: 2.1em;
+      height: 4px;
+      border-top: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      margin-top: 1px;
+    }
+
+    /* SVG 交互节点和连线动效 */
+    .chem-node {
+      cursor: pointer;
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .chem-node:hover {
+      transform: scale(1.06);
+      filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.15));
+    }
+    .chem-node.active {
+      transform: scale(1.07);
+      filter: drop-shadow(0 8px 16px rgba(37, 99, 235, 0.28));
+    }
+    .chem-node.link-source {
+      filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.55));
+    }
+
+    .axis-clickable {
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .axis-clickable:hover {
+      transform: scale(1.06);
+    }
+
+    .chem-edge-group {
+      cursor: pointer;
+      transition: opacity 0.22s ease;
+    }
+    .chem-edge-group .edge-visible {
+      transition: stroke-width 0.18s ease, stroke 0.18s ease;
+    }
+    .chem-edge-group:hover .edge-visible,
+    .chem-edge-group.active .edge-visible {
+      stroke-width: 3.6;
+    }
+    .chem-edge-group.dimmed {
+      opacity: 0.12;
+      pointer-events: none;
+    }
+
+    .callout-group {
+      cursor: pointer;
+      transition: opacity 0.22s ease, transform 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .callout-group:hover {
+      transform: scale(1.03);
+    }
+    .callout-group.dimmed {
+      opacity: 0.16;
+      pointer-events: none;
+    }
+
+    .ghost-slot {
+      cursor: pointer;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    .ghost-slot:hover {
+      opacity: 1 !important;
+      transform: scale(1.06);
+    }
+
+    /* 气泡上升动画 */
+    @keyframes bubbleRise {
+      0% { transform: translateY(0); opacity: 0.9; }
+      100% { transform: translateY(-78px); opacity: 0; }
+    }
+    .bubble-anim {
+      animation: bubbleRise 1.8s ease-in infinite;
+    }
+
+    /* 离子漂浮动画 */
+    @keyframes ionFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-5px); }
+    }
+    .ion-float {
+      animation: ionFloat 2.4s ease-in-out infinite;
+    }
+
+    /* 右侧滑出知识抽屉 */
+    .drawer-panel {
+      transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .fade-in-up {
+      animation: fadeInUp 0.22s ease-out forwards;
+    }
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- 顶部导航与标题栏 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-bold text-lg shadow-md shrink-0">
+          Fe
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">铁及其化合物 · “价—类”二维图交互学习助手</h1>
+          <p class="text-xs text-slate-500">点选坐标建图 · 两两连线显转化 · 3D实验与工业叉形流程 · 高考高频考点精讲</p>
+        </div>
+      </div>
+
+      <!-- 主功能切换 Tabs -->
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl" aria-label="功能切换">
+        <button onclick="switchMainTab('diagram')" id="tab-diagram" class="tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-white text-blue-700 shadow-sm">
+          🗺️ 交互二维图
+        </button>
+        <button onclick="switchMainTab('experiments')" id="tab-experiments" class="tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+          🔬 3D实验·流程·强弱模型
+        </button>
+        <button onclick="switchMainTab('equations')" id="tab-equations" class="tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+          ⚡ 铁三角与方程式
+        </button>
+        <button onclick="switchMainTab('colors')" id="tab-colors" class="tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+          🧪 颜色·检验·防氧化
+        </button>
+        <button onclick="switchMainTab('quiz')" id="tab-quiz" class="tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:text-slate-900">
+          🎓 高考考点与自测
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- 提示 Toast -->
+  <div id="toast-banner" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 fade-in-up">
+    <span id="toast-icon">💡</span>
+    <span id="toast-text">提示信息</span>
+  </div>
+
+  <!-- 全屏图谱模式专用：右侧可关闭知识抽屉面板 -->
+  <div id="drawer-backdrop" onclick="closeDrawer()" class="fixed inset-0 bg-slate-900/20 backdrop-blur-[1px] z-40 hidden transition-opacity"></div>
+  <aside id="detail-drawer" class="drawer-panel fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl border-l border-slate-200 z-50 translate-x-full flex flex-col" aria-label="知识详情抽屉">
+    <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
+        <span class="text-sm font-bold text-slate-800">知识详情面板</span>
+      </div>
+      <button onclick="closeDrawer()" class="px-2.5 py-1 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition flex items-center gap-1" title="关闭面板 (Esc)">
+        <span>关闭</span>
+        <span>✕</span>
+      </button>
+    </div>
+    <div id="drawer-content" class="flex-1 overflow-y-auto p-5"></div>
+  </aside>
+
+  <!-- 主内容区 -->
+  <main id="main-container" class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-5">
+
+    <!-- ==================== 模块 1：交互式价类二维图 ==================== -->
+    <section id="section-diagram" class="space-y-3.5">
+
+      <!-- 价类二维图学习价值思维导引 -->
+      <div id="value-cards-row" class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <button onclick="setEdgeFilter('nonredox')" class="text-left bg-white hover:bg-sky-50/70 border border-slate-200 hover:border-sky-300 rounded-2xl p-3 shadow-sm transition group">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-sky-700 bg-sky-100 px-2 py-0.5 rounded-full">维度一 · 横向看“类”</span>
+            <span class="text-xs text-sky-600 font-medium group-hover:translate-x-0.5 transition">点击聚焦 →</span>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            <strong>同价态横向转化 = 物质通性：</strong>碱性氧化物+酸→同价盐，盐+碱→难溶碱，难溶碱受热分解→同价氧化物，按类别直接推导。
+          </p>
+        </button>
+
+        <button onclick="setEdgeFilter('redox')" class="text-left bg-white hover:bg-rose-50/70 border border-slate-200 hover:border-rose-300 rounded-2xl p-3 shadow-sm transition group">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full">维度二 · 纵向看“价”</span>
+            <span class="text-xs text-rose-600 font-medium group-hover:translate-x-0.5 transition">点击聚焦 →</span>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            <strong>跨价态纵向/阶梯转化 = 氧化还原：</strong>0价只有还原性，+6价强氧化性，+2/+3价可互变；向上加氧化剂，向下加还原剂。
+          </p>
+        </button>
+
+        <button onclick="setInteractiveMode('build')" class="text-left bg-white hover:bg-indigo-50/70 border border-slate-200 hover:border-indigo-300 rounded-2xl p-3 shadow-sm transition group">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">✨ 课堂互动建图</span>
+            <span class="text-xs text-indigo-600 font-medium group-hover:translate-x-0.5 transition">开启建图 →</span>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            <strong>点类别/价态召唤物质，两两点击显连线！</strong>先点“氧化物”+“+2价”出 FeO，再依次点 Fe 和 Fe₃O₄ 揭示转化路径！
+          </p>
+        </button>
+      </div>
+
+      <!-- 主控工具栏 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 sm:p-3.5 shadow-sm space-y-2.5">
+        <!-- 第一行：视图模式 + 图谱模式(全图/递进 vs 互动点选建图) -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
+          <!-- 视图布局双选项 -->
+          <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+            <button onclick="setLayoutMode('split')" id="layout-split" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm">
+              📐 分栏视图
+            </button>
+            <button onclick="setLayoutMode('fullscreen')" id="layout-fullscreen" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900">
+              🖥️ 全屏图谱（点击呼出面板）
+            </button>
+          </div>
+
+          <!-- 交互模式切换：完整/递进 vs 课堂点选建图 -->
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-indigo-50 p-1 rounded-xl border border-indigo-200">
+              <button onclick="setInteractiveMode('explore')" id="mode-explore" class="px-2.5 py-1 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow-sm">
+                🗺️ 递进/全图模式
+              </button>
+              <button onclick="setInteractiveMode('build')" id="mode-build" class="px-2.5 py-1 rounded-lg text-xs font-bold transition text-indigo-700 hover:bg-indigo-100">
+                ✨ 坐标点选建图模式
+              </button>
+            </div>
+
+            <!-- 递进模式控制栏 -->
+            <div id="explore-stepper" class="flex flex-wrap items-center gap-1">
+              <button onclick="stepReveal(-1)" id="btn-step-prev" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition" title="上一步">◀</button>
+              <button onclick="setRevealStage(1)" id="stage-1" class="stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition">①单质</button>
+              <button onclick="setRevealStage(2)" id="stage-2" class="stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition">②氧化物</button>
+              <button onclick="setRevealStage(3)" id="stage-3" class="stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition">③碱</button>
+              <button onclick="setRevealStage(4)" id="stage-4" class="stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition">④盐</button>
+              <button onclick="setRevealStage(5)" id="stage-5" class="stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition">⑤全图</button>
+              <button onclick="stepReveal(1)" id="btn-step-next" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition" title="下一步">▶</button>
+            </div>
+
+            <!-- 点选建图模式控制栏 -->
+            <div id="build-controls" class="hidden flex flex-wrap items-center gap-1.5">
+              <button onclick="toggleConnectMode()" id="btn-connect-mode" class="px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-white text-rose-700 border-rose-300 hover:bg-rose-50">
+                🔗 两两点击连线：关
+              </button>
+              <button onclick="clearBuildCanvas()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+                🧹 清空画布
+              </button>
+              <button onclick="revealAllBuild()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition">
+                ✨ 全部显示
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 第二行：视角筛选 + 遮挡自测 + 重置 -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-semibold text-slate-500 mr-0.5">视角筛选：</span>
+            <button onclick="setEdgeFilter('all')" id="filter-all" class="filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-blue-600 text-white shadow-sm transition">
+              全部转化
+            </button>
+            <button onclick="setEdgeFilter('triangle')" id="filter-triangle" class="filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              🔺 核心“铁三角”
+            </button>
+            <button onclick="setEdgeFilter('redox')" id="filter-redox" class="filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              ↕️ 纵向氧化还原
+            </button>
+            <button onclick="setEdgeFilter('nonredox')" id="filter-nonredox" class="filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              ↔️ 横向类别通性
+            </button>
+            <button onclick="setEdgeFilter('identify')" id="filter-identify" class="filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              🔍 特征鉴别
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-xl text-xs font-medium text-amber-800 hover:bg-amber-100 transition">
+              <input type="checkbox" id="quiz-mask-toggle" onchange="toggleMaskMode()" class="w-3.5 h-3.5 accent-amber-600 rounded" />
+              <span>🙈 遮挡化学式自测</span>
+            </label>
+            <button onclick="resetDiagramSelection()" class="px-2.5 py-1 rounded-xl text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 transition">
+              重置视图
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主网格：支持分栏视图 (8:4) 与 全屏图谱视图 (12:0 + 呼出抽屉) -->
+      <div id="diagram-grid" class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <!-- SVG 价类二维图容器 -->
+        <div id="diagram-canvas-col" class="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all">
+          <div class="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/80">
+            <div class="flex items-center gap-2 text-xs text-slate-600">
+              <span id="stage-banner-badge" class="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold">当前：完整图谱</span>
+              <span id="canvas-hint-text">点击底部<strong>类别</strong>或左侧<strong>价态</strong>可交互定位物质，点击箭头看方程式</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200">配色规律</span>
+              <span>每种物质独立配色，<strong>出发箭头与起点物质同色</strong></span>
+            </div>
+          </div>
+
+          <div class="lab-grid-bg p-2 sm:p-3 overflow-x-auto">
+            <svg id="iron-svg" viewBox="0 0 1120 645" class="w-full min-w-[760px] h-auto select-none block mx-auto" role="img" aria-label="工整版铁的价类二维图交互图谱">
+              <defs>
+                <marker id="arrow-Fe" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" />
+                </marker>
+                <marker id="arrow-FeO" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1e293b" />
+                </marker>
+                <marker id="arrow-Fe3O4" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4338ca" />
+                </marker>
+                <marker id="arrow-Fe2O3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#b91c1c" />
+                </marker>
+                <marker id="arrow-FeOH2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#65a30d" />
+                </marker>
+                <marker id="arrow-FeOH3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#9a3412" />
+                </marker>
+                <marker id="arrow-Fe2Plus" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669" />
+                </marker>
+                <marker id="arrow-Fe3Plus" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706" />
+                </marker>
+                <marker id="arrow-FeO4" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7e22ce" />
+                </marker>
+                <marker id="arrow-axis" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b" />
+                </marker>
+                <filter id="card-shadow" x="-12%" y="-12%" width="124%" height="128%">
+                  <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.09" />
+                </filter>
+              </defs>
+
+              <!-- 坐标辅助虚线 -->
+              <g id="grid-lines" stroke="#e2e8f0" stroke-dasharray="5 5" stroke-width="1">
+                <line x1="88" y1="78" x2="910" y2="78" />
+                <line x1="88" y1="238" x2="910" y2="238" />
+                <line x1="88" y1="328" x2="500" y2="328" stroke-dasharray="3 4" />
+                <line x1="88" y1="418" x2="910" y2="418" />
+                <line x1="88" y1="528" x2="910" y2="528" />
+                <line x1="160" y1="45" x2="160" y2="594" stroke="#f1f5f9" />
+                <line x1="415" y1="45" x2="415" y2="594" stroke="#f1f5f9" />
+                <line x1="625" y1="45" x2="625" y2="594" stroke="#f1f5f9" />
+                <line x1="835" y1="45" x2="835" y2="594" stroke="#f1f5f9" />
+              </g>
+
+              <!-- 主坐标轴 -->
+              <g id="axes" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round">
+                <line x1="88" y1="594" x2="88" y2="30" marker-end="url(#arrow-axis)" />
+                <line x1="88" y1="594" x2="928" y2="594" marker-end="url(#arrow-axis)" />
+                <line x1="83" y1="78" x2="93" y2="78" />
+                <line x1="83" y1="238" x2="93" y2="238" />
+                <line x1="83" y1="328" x2="93" y2="328" />
+                <line x1="83" y1="418" x2="93" y2="418" />
+                <line x1="83" y1="528" x2="93" y2="528" />
+              </g>
+
+              <!-- 坐标轴标题 -->
+              <g font-size="14" font-weight="700" fill="#0f172a">
+                <text x="88" y="19" text-anchor="middle">价态</text>
+                <text x="945" y="599" text-anchor="start">类别</text>
+              </g>
+
+              <!-- 可点击的 Y 轴价态标签（点击与类别组合可精准召唤对应物质） -->
+              <g id="svg-y-valences" font-size="13" font-weight="700" text-anchor="middle">
+                <g class="axis-clickable" onclick="handleValenceClick('+6')" id="val-+6">
+                  <rect x="36" y="65" width="42" height="26" rx="7" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.2" />
+                  <text x="57" y="83" fill="#7e22ce">+6</text>
+                </g>
+                <g class="axis-clickable" onclick="handleValenceClick('+3')" id="val-+3">
+                  <rect x="36" y="225" width="42" height="26" rx="7" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2" />
+                  <text x="57" y="243" fill="#b45309">+3</text>
+                </g>
+                <g class="axis-clickable" onclick="handleValenceClick('+8/3')" id="val-+8/3">
+                  <rect x="32" y="314" width="46" height="28" rx="7" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.2" />
+                  <text x="55" y="332" fill="#4338ca" font-size="11.5">+8/3</text>
+                </g>
+                <g class="axis-clickable" onclick="handleValenceClick('+2')" id="val-+2">
+                  <rect x="36" y="405" width="42" height="26" rx="7" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.2" />
+                  <text x="57" y="423" fill="#059669">+2</text>
+                </g>
+                <g class="axis-clickable" onclick="handleValenceClick('0')" id="val-0">
+                  <rect x="36" y="515" width="42" height="26" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2" />
+                  <text x="57" y="533" fill="#2563eb">0</text>
+                </g>
+              </g>
+
+              <!-- 左侧氧化/还原方向标尺 -->
+              <g font-size="10.5" font-weight="600">
+                <text x="15" y="160" transform="rotate(-90 15 160)" text-anchor="middle" fill="#be123c">↑ 升价被氧化（加氧化剂）</text>
+                <text x="15" y="460" transform="rotate(-90 15 460)" text-anchor="middle" fill="#0369a1">↓ 降价被还原（加还原剂）</text>
+              </g>
+
+              <!-- 可点击的 X 轴类别标签（点击直接呈现该类别物质，或与价态组合定位） -->
+              <g id="svg-x-categories" font-size="13.5" font-weight="700" text-anchor="middle">
+                <g class="axis-clickable" onclick="handleCategoryClick('单质')" id="cat-1">
+                  <rect x="118" y="605" width="84" height="30" rx="9" fill="#dbeafe" stroke="#93c5fd" stroke-width="1.2" />
+                  <text x="160" y="625" fill="#1e3a8a">单质</text>
+                </g>
+                <g class="axis-clickable" onclick="handleCategoryClick('氧化物')" id="cat-2">
+                  <rect x="368" y="605" width="94" height="30" rx="9" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1.2" />
+                  <text x="415" y="625" fill="#1e293b">氧化物</text>
+                </g>
+                <g class="axis-clickable" onclick="handleCategoryClick('碱')" id="cat-3">
+                  <rect x="568" y="605" width="114" height="30" rx="9" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1.2" />
+                  <text x="625" y="625" fill="#1e293b">碱(氢氧化物)</text>
+                </g>
+                <g class="axis-clickable" onclick="handleCategoryClick('盐')" id="cat-4">
+                  <rect x="793" y="605" width="84" height="30" rx="9" fill="#e2e8f0" stroke="#cbd5e1" stroke-width="1.2" />
+                  <text x="835" y="625" fill="#1e293b">盐</text>
+                </g>
+              </g>
+
+              <!-- 建图模式空位槽图层 -->
+              <g id="svg-ghost-layer"></g>
+
+              <!-- 转化箭头图层 -->
+              <g id="svg-edges-layer"></g>
+
+              <!-- 右侧鉴别分支图层 -->
+              <g id="svg-callouts-layer"></g>
+
+              <!-- 物质节点图层 -->
+              <g id="svg-nodes-layer"></g>
+            </svg>
+          </div>
+
+          <!-- 二维图下方引导栏 -->
+          <div class="px-4 py-2.5 bg-blue-50/70 border-t border-blue-100 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
+            <div id="stage-pedagogy-note">
+              <strong>📌 交互提示：</strong>
+              <span class="text-blue-800">点击底部类别或左侧价态可精准定位；切换“✨ 坐标点选建图模式”可像黑板板书一样逐个点出物质与两两连线！</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧常驻详情解析面板 -->
+        <div id="diagram-side-col" class="xl:col-span-4 space-y-4">
+          <div id="detail-panel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 min-h-[450px] flex flex-col justify-between"></div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+            <h3 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5">快速定位含铁物质</h3>
+            <div id="quick-node-pills" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 模块 2：3D实验 · 工业叉形流程 · 强弱双轨模型 ==================== -->
+    <section id="section-experiments" class="hidden space-y-6 fade-in-up">
+
+      <!-- 专题一：3D 铁与水蒸气高温反应实验 + 亚铁盐/补铁剂 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- 1. 3D Three.js 铁粉与水蒸气高温反应交互实验 -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">3D 交互实验 · 拖动可360°旋转</span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">🔥 铁粉与水蒸气高温反应（3D 装置演示）</h2>
+            </div>
+            <div class="text-xs sm:text-sm font-mono bg-slate-900 text-slate-100 px-3 py-1.5 rounded-xl" id="steam-eq-box"></div>
+          </div>
+
+          <!-- Three.js 3D 实验总容器（悬浮操作条位于实验框上方，支持一键全屏且锁死页面滚动） -->
+          <div id="steam-3d-stage" class="flex flex-col rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 shadow-sm transition-all">
+            <!-- 悬浮于实验操作框上方的独立控制栏（不遮挡 3D 装置） -->
+            <div id="steam-3d-toolbar" class="shrink-0 bg-slate-900/95 border-b border-slate-700/80 px-3 py-2.5 space-y-2 backdrop-blur">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button onclick="toggleCottonLamp()" id="btn-cotton-lamp" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow transition">
+                    🔥 ① 点燃棉花酒精灯
+                  </button>
+                  <button onclick="toggleSteam3DHeating()" id="btn-steam-heat" class="px-2.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow transition">
+                    🔥 ② 点燃铁粉喷灯
+                  </button>
+                  <button onclick="igniteHydrogenBubbles()" id="btn-steam-ignite" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow transition">
+                    💥 ③ 点燃肥皂泡验 H₂
+                  </button>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button onclick="toggleSteam3DControlMode()" id="btn-steam-ctrl-mode" class="px-2.5 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-semibold border border-indigo-400/40 transition" title="切换左键拖拽模式；随时可按住 Ctrl+左键 或 右键 平移">
+                    🔄 左键旋转（Ctrl/右键平移）
+                  </button>
+                  <button onclick="zoomSteam3D(2.6)" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/15 transition" title="缩小装置">
+                    ➖ 缩小
+                  </button>
+                  <button onclick="zoomSteam3D(-2.6)" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-white/15 transition" title="放大装置">
+                    ➕ 放大
+                  </button>
+                  <button onclick="resetSteam3DCamera()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-white/15 transition">
+                    🎯 居中重置
+                  </button>
+                  <button onclick="toggleSteam3DFullscreen()" id="btn-steam-fullscreen" class="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow border border-blue-400/40 transition">
+                    🔍 全屏放大
+                  </button>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span id="steam-3d-status" class="text-sky-300 font-semibold">
+                  操作顺序：① 先点燃湿棉花酒精灯（产水蒸气排空气） → ② 再点燃铁粉喷灯 → ③ 点燃肥皂泡验 H₂
+                </span>
+                <span class="text-slate-400">💡 拖拽：左键旋转 · <strong>Ctrl + 左键</strong> 或 <strong>右键</strong> 自由平移 · 滚轮/按钮缩放</span>
+              </div>
+            </div>
+
+            <!-- 独立 3D 实验画布区域（完全不被上方按钮遮挡） -->
+            <div id="steam-3d-canvas-wrap" class="relative w-full h-80 sm:h-96 bg-gradient-to-b from-slate-900 to-slate-800 select-none" style="touch-action: none;">
+              <div id="three-steam-container" class="w-full h-full cursor-grab active:cursor-grabbing" style="touch-action: none;"></div>
+              <!-- 3D 底部轻量部件图例 -->
+              <div class="absolute bottom-2 left-3 right-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-200 bg-slate-900/70 backdrop-blur px-3 py-1 rounded-xl border border-white/10 pointer-events-none">
+                <span>💧 湿棉花+酒精灯(产水蒸气)</span>
+                <span>⬛ 铁粉+喷灯 → 黑色 Fe₃O₄</span>
+                <span>🔧 铁架台后置夹持试管口 1/3 处</span>
+                <span>🫧 肥皂液表面先聚集大量泡沫再持续飘升</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="p-2.5 rounded-xl bg-blue-50/70 border border-blue-100">
+              <div class="font-bold text-blue-900 mb-0.5">1. 产物与现象</div>
+              <p class="text-slate-700 leading-relaxed">生成黑色磁性固体 <strong>Fe₃O₄</strong>（非 Fe₂O₃），肥皂泡遇火发出清脆爆鸣声证明产生 <strong>H₂</strong>。</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-50/70 border border-amber-100">
+              <div class="font-bold text-amber-900 mb-0.5">2. 高考书写避坑</div>
+              <p class="text-slate-700 leading-relaxed">条件写等号上方“高温”；反应物 H₂O(g) 为气体，产物 H₂ <strong>不标“↑”</strong>；结束先撤导管防倒吸。</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
+              <div class="font-bold text-indigo-900 mb-0.5">3. 固体检验陷阱</div>
+              <p class="text-slate-700 leading-relaxed">反应后固体加稀盐酸再滴 KSCN，若未变红可能是<strong>过量未反应的铁粉将 Fe³⁺ 还原为了 Fe²⁺</strong>！</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 亚铁盐/铁盐保存 & 补铁剂应用 -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">化学与生活 · 试剂保存</span>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">💊 铁盐/亚铁盐的保存与补铁剂</h2>
+          </div>
+
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200">
+              <div class="font-bold text-emerald-900 mb-1">① 亚铁盐溶液（FeCl₂ / FeSO₄）保存“双保险”</div>
+              <p class="text-emerald-900/90 leading-relaxed">
+                • <strong>加少量铁粉（防氧化）：</strong>若部分 Fe²⁺ 被氧化成 Fe³⁺，铁粉立刻将其还原（<span class="font-mono" id="save-fe2-eq"></span>）。<br />
+                • <strong>加少量对应酸（防水解）：</strong>FeCl₂ 加稀盐酸，FeSO₄ 加稀硫酸，抑制 Fe²⁺ 水解。
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-amber-50/80 border border-amber-200">
+              <div class="font-bold text-amber-900 mb-1">② 铁盐溶液（FeCl₃）保存要点</div>
+              <p class="text-amber-900/90 leading-relaxed">
+                • <strong>加少量稀盐酸：</strong>抑制 Fe³⁺ 水解（Fe³⁺ + 3H₂O ⇌ Fe(OH)₃ + 3H⁺），防止溶液浑浊。<br />
+                • <strong>严禁加铁粉：</strong>否则 Fe³⁺ 会与铁粉归中变成 Fe²⁺！
+              </p>
+            </div>
+
+            <div class="p-3 rounded-xl bg-rose-50/80 border border-rose-200">
+              <div class="font-bold text-rose-900 mb-1">③ 联系生活：补铁剂（琥珀酸亚铁 / 硫酸亚铁片）</div>
+              <p class="text-rose-900/90 leading-relaxed">
+                • <strong>外包糖衣：</strong>隔绝空气 O₂，防止 Fe²⁺ 被氧化为人体难吸收的 Fe³⁺。<br />
+                • <strong>与维生素 C 同服：</strong>利用 Vc 强还原性防止 Fe²⁺ 被氧化，并把已氧化的 Fe³⁺ 还原回 Fe²⁺。<br />
+                • <strong>检验是否变质：</strong>研碎溶于稀盐酸，滴 KSCN 变<strong>红色</strong>说明已部分氧化；再滴 K₃[Fe(CN)₆] 产生蓝色沉淀证明仍含 Fe²⁺。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 专题二：交互式刻蚀覆铜板实验动画 + 高考级“叉形过滤分叉”工业流程图 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">交互实验动画 + 标准工业叉形流程图</span>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">⚙️ 工业刻蚀覆铜板实验动画 & 废液回收再生工艺流程</h2>
+            <p class="text-xs text-slate-500 mt-0.5">上方体验 FeCl₃ 刻蚀覆铜板微观/宏观动画，下方查看高考标准“叉形过滤分叉”废液回收与 FeCl₃ 再生流程图</p>
+          </div>
+          <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl shrink-0">
+            <button onclick="setSepMethod('chemical')" id="sep-btn-chemical" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm">
+              🧪 化学法（加盐酸过滤）
+            </button>
+            <button onclick="setSepMethod('physical')" id="sep-btn-physical" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900">
+              🧲 物理法（磁铁磁选）
+            </button>
+          </div>
+        </div>
+
+        <!-- 2A. 刻蚀覆铜板交互式实验动画 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-4 items-center">
+          <div class="lg:col-span-5">
+            <svg id="pcb-etch-svg" viewBox="0 0 360 220" class="w-full h-auto block bg-white rounded-xl border border-slate-200 shadow-inner">
+              <!-- 烧杯液体（颜色随进度从棕黄→蓝绿平滑渐变） -->
+              <rect id="pcb-liquid" x="45" y="65" width="270" height="135" rx="8" fill="#f59e0b" fill-opacity="0.38" />
+              <!-- 烧杯轮廓 -->
+              <path d="M 40 30 L 45 195 Q 45 205 58 205 L 302 205 Q 315 205 315 195 L 320 30" fill="none" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+              <line x1="34" y1="30" x2="48" y2="30" stroke="#475569" stroke-width="3.5" stroke-linecap="round" />
+
+              <!-- 覆铜板绿色基板 -->
+              <rect x="115" y="42" width="130" height="145" rx="6" fill="#15803d" stroke="#14532d" stroke-width="2" />
+              <!-- 暴露在外的铜箔层（随刻蚀进度逐渐溶解透明） -->
+              <rect id="pcb-exposed-copper" x="121" y="75" width="118" height="106" rx="3" fill="#d97706" opacity="0.95" />
+              <!-- 抗蚀保护膜下的铜电路走线（始终保留，随周围铜溶解逐渐显露！） -->
+              <g id="pcb-circuit-traces" stroke="#fbbf24" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M 135 90 L 165 90 L 180 110 L 222 110" />
+                <path d="M 135 125 L 155 125 L 175 148 L 222 148" />
+                <path d="M 140 165 L 200 165 L 220 132" />
+                <circle cx="135" cy="90" r="4.5" fill="#fde68a" />
+                <circle cx="222" cy="110" r="4.5" fill="#fde68a" />
+                <circle cx="135" cy="125" r="4.5" fill="#fde68a" />
+                <circle cx="222" cy="148" r="4.5" fill="#fde68a" />
+                <circle cx="140" cy="165" r="4.5" fill="#fde68a" />
+              </g>
+              <text x="180" y="59" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dcfce7">印刷电路覆铜板</text>
+
+              <!-- 溶液中动态离子微粒层 -->
+              <g id="pcb-ions-layer"></g>
+            </svg>
+          </div>
+
+          <div class="lg:col-span-7 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-slate-900 text-sm">🔬 交互动画：FeCl₃ 溶液刻蚀覆铜板</div>
+              <div class="flex items-center gap-2">
+                <button onclick="togglePcbAnim()" id="btn-pcb-play" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition">
+                  ▶ 播放刻蚀动画
+                </button>
+                <button onclick="resetPcbAnim()" class="px-2.5 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition">
+                  重置
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs text-slate-600 font-medium">
+                <span>刻蚀反应进度（拖动或点击播放）</span>
+                <span id="pcb-progress-text" class="font-bold text-amber-700">0% · 棕黄色 FeCl₃ 溶液</span>
+              </div>
+              <input type="range" id="pcb-slider" min="0" max="100" value="0" oninput="renderPcbEtch(Number(this.value))" class="w-full accent-amber-600 cursor-pointer" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div class="p-3 rounded-xl bg-white border border-slate-200">
+                <div class="text-slate-400 font-bold mb-1">核心离子方程式</div>
+                <div class="font-mono font-bold text-amber-900 text-sm">2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺</div>
+              </div>
+              <div class="p-3 rounded-xl bg-white border border-slate-200">
+                <div class="text-slate-400 font-bold mb-1">当前烧杯状态</div>
+                <div id="pcb-status-desc" class="text-slate-700 leading-relaxed">尚未刻蚀：覆铜板表面覆满紫红色铜箔，溶液中含大量棕黄色 Fe³⁺。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2B. 高考标准“叉形过滤分叉”工业流程 SVG 图 -->
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 sm:p-4 overflow-x-auto">
+          <div class="flex items-center justify-between mb-2 px-1">
+            <span class="text-xs font-bold text-slate-700">📋 刻蚀废液处理与 FeCl₃ 再生工艺流程图（标准“叉形过滤分叉”画法）</span>
+            <span class="text-xs text-slate-500">🟦 滤液（液相） · 🟧 滤渣/固体（固相） · ♻️ 闭环循环</span>
+          </div>
+          <svg id="industrial-flow-svg" viewBox="0 0 1040 310" class="w-full min-w-[820px] h-auto block bg-white rounded-xl border border-slate-200 p-2" role="img" aria-label="工业刻蚀覆铜板废液处理叉形流程图">
+            <!-- JS 动态根据化学法/物理法渲染高颜值正交叉形流程图 -->
+          </svg>
+        </div>
+
+        <!-- 工艺流程关键考点卡片 -->
+        <div id="sep-method-detail" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+      </div>
+
+      <!-- 专题三：氧化还原“强强相争 · 弱弱收兵 · 强者优先”共轭双轨模型 + 烧杯可视化实验 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">氧化还原核心模型</span>
+          <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">⚔️ “强强相争 · 弱弱收兵 · 强者优先”共轭双轨图 & 可视化实验烧杯</h2>
+          <p class="text-xs text-slate-500 mt-0.5">氧化性与还原性上下对齐排在一起，一眼看清谁强谁弱、谁先反应；下方实时可视化观察烧杯中的液体变色、离子转化、沉淀与气泡！</p>
+        </div>
+
+        <!-- 上下对齐的“氧化性 ↔ 还原性”共轭双轨对照表 -->
+        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 overflow-x-auto">
+          <div class="min-w-[740px]">
+            <!-- 顶行标题 -->
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-bold text-rose-700">🔥 氧化性（得电子能力）：由左向右 强 ━━━━━━━━━━▶ 弱</span>
+              <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">强强相争 · 弱弱收兵 · 强者优先</span>
+            </div>
+
+            <!-- 8列共轭氧化还原对网格 -->
+            <div class="grid grid-cols-8 gap-2 text-center items-center">
+              <!-- 第一行：氧化型（强→弱） -->
+              <div class="p-2 rounded-xl bg-rose-600 text-white font-mono font-bold text-sm shadow-sm">Cl₂</div>
+              <div class="p-2 rounded-xl bg-rose-500 text-white font-mono font-bold text-sm shadow-sm">Br₂</div>
+              <div class="p-2 rounded-xl bg-amber-500 text-white font-mono font-bold text-sm shadow-md ring-2 ring-amber-300">Fe³⁺</div>
+              <div class="p-2 rounded-xl bg-purple-500 text-white font-mono font-bold text-sm shadow-sm">I₂</div>
+              <div class="p-2 rounded-xl bg-sky-500 text-white font-mono font-bold text-sm shadow-sm">Cu²⁺</div>
+              <div class="p-2 rounded-xl bg-slate-500 text-white font-mono font-bold text-sm shadow-sm">H⁺</div>
+              <div class="p-2 rounded-xl bg-emerald-500 text-white font-mono font-bold text-sm shadow-md ring-2 ring-emerald-300">Fe²⁺</div>
+              <div class="p-2 rounded-xl bg-slate-400 text-white font-mono font-bold text-sm shadow-sm">Zn²⁺</div>
+
+              <!-- 中间行：共轭得失电子箭头 -->
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-amber-600">⇅ +e⁻</div>
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-emerald-600">⇅ +2e⁻</div>
+              <div class="text-[11px] font-bold text-slate-400">⇅ +2e⁻</div>
+
+              <!-- 第二行：还原型（弱→强） -->
+              <div class="p-2 rounded-xl bg-slate-200 text-slate-700 font-mono font-bold text-sm">Cl⁻</div>
+              <div class="p-2 rounded-xl bg-rose-100 text-rose-900 font-mono font-bold text-sm border border-rose-200">Br⁻</div>
+              <div class="p-2 rounded-xl bg-emerald-100 text-emerald-900 font-mono font-bold text-sm border-2 border-emerald-400">Fe²⁺</div>
+              <div class="p-2 rounded-xl bg-purple-100 text-purple-900 font-mono font-bold text-sm border border-purple-200">I⁻</div>
+              <div class="p-2 rounded-xl bg-orange-100 text-orange-900 font-mono font-bold text-sm border border-orange-300">Cu</div>
+              <div class="p-2 rounded-xl bg-sky-100 text-sky-900 font-mono font-bold text-sm border border-sky-200">H₂</div>
+              <div class="p-2 rounded-xl bg-blue-600 text-white font-mono font-bold text-sm shadow-md ring-2 ring-blue-300">Fe</div>
+              <div class="p-2 rounded-xl bg-indigo-600 text-white font-mono font-bold text-sm shadow-sm">Zn</div>
+            </div>
+
+            <!-- 底行标题 -->
+            <div class="flex items-center justify-between mt-2">
+              <span class="text-xs font-bold text-sky-700">⚡ 还原性（失电子能力）：由左向右 弱 ━━━━━━━━━━▶ 强</span>
+              <span class="text-[11px] text-slate-500">规律：<strong>左上（强氧化剂）</strong>必能氧化 <strong>右下（强还原剂）</strong>，生成中间更弱的物质！</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 经典情景可视化实验烧杯（固体 + 液体 + 离子 + 气泡） -->
+        <div class="border border-slate-200 rounded-2xl p-4 bg-slate-50/70 space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-slate-600">选择经典情景：</span>
+            <button onclick="selectRedoxScenario(0)" id="sc-btn-0" class="sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition"></button>
+            <button onclick="selectRedoxScenario(1)" id="sc-btn-1" class="sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition"></button>
+            <button onclick="selectRedoxScenario(2)" id="sc-btn-2" class="sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition"></button>
+            <button onclick="selectRedoxScenario(3)" id="sc-btn-3" class="sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition"></button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+            <!-- 左侧：2D 可视化实验烧杯（直观展示液体颜色、悬浮离子、底部固体沉淀与气体气泡） -->
+            <div class="lg:col-span-5 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-700">🧪 实时烧杯微宏观视图</span>
+                <span id="sc-phase-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800">第一阶段</span>
+              </div>
+              <svg id="redox-beaker-svg" viewBox="0 0 340 230" class="w-full h-auto block rounded-xl bg-slate-50 border border-slate-100">
+                <!-- 动态渲染烧杯、滴管/导气管、液体、离子、固体与气泡 -->
+              </svg>
+              <div class="mt-2.5 space-y-1">
+                <div class="flex justify-between text-[11px] text-slate-600 font-semibold">
+                  <span id="sc-reagent-label">加入试剂量</span>
+                  <span id="sc-slider-pct" class="text-blue-700">30%</span>
+                </div>
+                <input type="range" id="sc-slider" min="0" max="100" value="30" oninput="renderRedoxSimulator()" class="w-full accent-blue-600 cursor-pointer" />
+                <div class="flex justify-between text-[10px] text-slate-400">
+                  <span>初始少量</span>
+                  <span>第1步拐点(50%)</span>
+                  <span>过量完成</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 右侧：分步反应 + 现象与离子诊断 -->
+            <div class="lg:col-span-7 space-y-3">
+              <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 leading-relaxed" id="sc-rule-text"></div>
+              <div id="sc-output-panel" class="space-y-3"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 模块 3：铁三角与核心方程式速查 ==================== -->
+    <section id="section-equations" class="hidden space-y-6 fade-in-up">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-blue-100 text-blue-800 font-bold flex items-center justify-center">0</span>
+            <h2 class="text-base font-bold text-slate-900">单质 Fe：只具还原性</h2>
+          </div>
+          <p class="text-sm text-slate-600 mb-3 leading-relaxed">
+            处于最低价态，只能失电子被氧化。产物价态取决于<strong>氧化剂的强弱</strong>：
+          </p>
+          <ul class="space-y-2 text-xs sm:text-sm">
+            <li class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-900">
+              <strong>遇弱氧化剂 → 生成 +2 价：</strong><br />
+              H⁺(非氧化性酸)、Cu²⁺、Fe³⁺、S、I₂
+            </li>
+            <li class="p-2.5 rounded-xl bg-amber-50 border border-amber-100 text-amber-900">
+              <strong>遇强氧化剂 → 生成 +3 价：</strong><br />
+              Cl₂、Br₂、稀HNO₃(过量)、浓H₂SO₄(加热)、KMnO₄(H⁺)
+            </li>
+            <li class="p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700">
+              <strong>特殊钝化与氧化物：</strong><br />
+              常温遇浓HNO₃/浓H₂SO₄<strong>钝化</strong>；潮湿空气生锈得 <strong>Fe₂O₃·xH₂O</strong>；O₂点燃或H₂O(g)高温得 <strong>Fe₃O₄</strong>。
+            </li>
+          </ul>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 font-bold flex items-center justify-center">+2</span>
+            <h2 class="text-base font-bold text-slate-900">Fe²⁺：既有氧化性又有还原性</h2>
+          </div>
+          <p class="text-sm text-slate-600 mb-3 leading-relaxed">
+            处于中间价态，以<strong>强还原性</strong>为主，在空气中易被氧化变质：
+          </p>
+          <ul class="space-y-2 text-xs sm:text-sm">
+            <li class="p-2.5 rounded-xl bg-rose-50 border border-rose-100 text-rose-900">
+              <strong>体现还原性（→ Fe³⁺）：</strong><br />
+              遇 Cl₂、H₂O₂、O₂(酸性)、KMnO₄(H⁺)、NO₃⁻(H⁺) 迅速被氧化为 Fe³⁺。
+            </li>
+            <li class="p-2.5 rounded-xl bg-sky-50 border border-sky-100 text-sky-900">
+              <strong>体现氧化性（→ Fe）：</strong><br />
+              遇 Zn、Al 等活泼金属或高温 CO、C 被还原为单质 Fe。
+            </li>
+            <li class="p-2.5 rounded-xl bg-amber-50 border border-amber-100 text-amber-900">
+              <strong>实验室保存秘诀：</strong><br />
+              配制 FeSO₄ / FeCl₂ 溶液时加<strong>铁粉</strong>（防氧化）+ 少量<strong>对应酸</strong>（防水解）。
+            </li>
+          </ul>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <div class="flex items-center gap-2.5 mb-3">
+            <span class="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 font-bold flex items-center justify-center">+3</span>
+            <h2 class="text-base font-bold text-slate-900">Fe³⁺：较强氧化性（还可升至+6）</h2>
+          </div>
+          <p class="text-sm text-slate-600 mb-3 leading-relaxed">
+            常见高价态，主要表现氧化性；但在强碱性+强氧化剂条件下可被氧化为 +6 价高铁酸盐：
+          </p>
+          <ul class="space-y-2 text-xs sm:text-sm">
+            <li class="p-2.5 rounded-xl bg-sky-50 border border-sky-100 text-sky-900">
+              <strong>体现氧化性（→ Fe²⁺）：</strong><br />
+              遇 Fe、Cu（刻蚀电路板）、I⁻、S²⁻/H₂S、SO₂ 等被还原为 Fe²⁺。
+            </li>
+            <li class="p-2.5 rounded-xl bg-purple-50 border border-purple-100 text-purple-900">
+              <strong>升至最高价（→ FeO₄²⁻）：</strong><br />
+              碱性条件下遇 ClO⁻ 或 Cl₂ 氧化生成紫红色高铁酸根 FeO₄²⁻。
+            </li>
+            <li class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-900">
+              <strong>除杂经典套路：</strong><br />
+              FeCl₂(含FeCl₃) → 加<strong>过量铁粉</strong>过滤；<br />
+              FeCl₃(含FeCl₂) → 通 <strong>Cl₂</strong> 或加 <strong>H₂O₂</strong>。
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900">高考必背 · 铁及其化合物规范方程式大全</h2>
+            <p class="text-xs sm:text-sm text-slate-500">反应条件（△ / 高温 / 点燃）均规范标注于等号正上方，支持关键词快速检索</p>
+          </div>
+          <div class="relative w-full sm:w-72">
+            <input type="text" id="eq-search-input" oninput="renderEquationsTable()" placeholder="搜索物质、试剂或反应类型..." class="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <span class="absolute left-3 top-2.5 text-slate-400 text-sm">🔍</span>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                <th class="py-3 px-4 w-40">转化路径</th>
+                <th class="py-3 px-4 w-28">类型</th>
+                <th class="py-3 px-4">规范化学方程式 / 离子方程式</th>
+                <th class="py-3 px-4 w-60">反应条件与关键考点</th>
+              </tr>
+            </thead>
+            <tbody id="equations-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 模块 4：颜色、检验与实验防氧化 ==================== -->
+    <section id="section-colors" class="hidden space-y-6 fade-in-up">
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h2 class="text-base sm:text-lg font-bold text-slate-900 mb-1">🎨 含铁物质特征颜色速记卡（推断题突破口）</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mb-4">按新教材规范表述：Fe(SCN)₃ 为<strong>红色</strong>溶液，牢记颜色是推断题秒杀的关键！</p>
+        <div id="color-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+            Fe³⁺ 与 Fe²⁺ 常用检验方法对比
+          </h3>
+          <div class="space-y-3 text-sm">
+            <div class="p-3.5 rounded-xl bg-red-50/80 border border-red-200">
+              <div class="font-bold text-red-900 mb-1">1. KSCN 溶液法（检验 Fe³⁺ 最灵敏）</div>
+              <p class="text-red-800 text-xs sm:text-sm leading-relaxed">
+                • <strong>检 Fe³⁺：</strong>直接滴加 KSCN 溶液，溶液立即变<strong>红色</strong>（Fe³⁺ + 3SCN⁻ ⇌ Fe(SCN)₃，注意是红色络合物溶液，不是沉淀）。<br />
+                • <strong>检 Fe²⁺：</strong>先加 KSCN <strong>无明显现象</strong>，再滴加新制氯水（或 H₂O₂），溶液变<strong>红色</strong>！（顺序不能颠倒！）
+              </p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
+              <div class="font-bold text-emerald-900 mb-1">2. NaOH 溶液法（观沉淀色变）</div>
+              <p class="text-emerald-800 text-xs sm:text-sm leading-relaxed">
+                • <strong>检 Fe³⁺：</strong>立即生成<strong>红褐色沉淀</strong> Fe(OH)₃。<br />
+                • <strong>检 Fe²⁺：</strong>先生成<strong>白色絮状沉淀</strong> → 迅速变为<strong>灰绿色</strong> → 最终变为<strong>红褐色</strong>。
+              </p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200">
+              <div class="font-bold text-indigo-900 mb-1">3. 含 Fe³⁺ 混合液中检验 Fe²⁺（必考难点！）</div>
+              <p class="text-indigo-800 text-xs sm:text-sm leading-relaxed">
+                当溶液中<strong>同时存在 Fe³⁺</strong> 时，应选用：<br />
+                ① <strong>铁氰化钾 K₃[Fe(CN)₆]</strong>：生成特征<strong>蓝色沉淀</strong>（最常用、不受 Fe³⁺ 干扰）；<br />
+                ② <strong>酸性 KMnO₄ 溶液</strong>：紫红色褪去（需确认不含 Cl⁻ 等其他还原性离子）。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              实验高频考点：如何长时间看到白色的 Fe(OH)₂ 沉淀？
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-600 mb-3">
+              由于 <code class="bg-slate-100 px-1.5 py-0.5 rounded font-mono text-slate-800">4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃</code> 极易发生，实验设计核心是<strong>“除氧 + 隔氧”</strong>：
+            </p>
+            <div class="space-y-2.5 text-xs sm:text-sm">
+              <div class="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">1</span>
+                <div><strong>溶液现配并煮沸：</strong>配制 FeSO₄ 和 NaOH 溶液用的蒸馏水提前<strong>煮沸</strong>赶走溶解氧；FeSO₄ 中加铁粉防氧化。</div>
+              </div>
+              <div class="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">2</span>
+                <div><strong>液封隔绝空气：</strong>在 FeSO₄ 液面上覆盖一层密度比水小、不溶于水的有机液层（如<strong>苯、植物油、煤油</strong>）。</div>
+              </div>
+              <div class="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">3</span>
+                <div><strong>长胶头滴管伸入液面下：</strong>吸取 NaOH 后将尖端<strong>伸入 FeSO₄ 液面以下</strong>再挤出。</div>
+              </div>
+              <div class="flex items-start gap-2.5 p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                <span class="bg-blue-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">4</span>
+                <div><strong>氢气保护法（经典装置）：</strong>先用 Fe + 稀H₂SO₄ 产 H₂ 排尽空气，关闭止水夹将 FeSO₄ 压入 NaOH 中反应。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs sm:text-sm text-purple-900">
+            <strong>✨ 拓展热点：Fe(OH)₃ 胶体制备</strong><br />
+            向<strong>沸水</strong>中逐滴加入 5~6 滴饱和 FeCl₃ 溶液，继续煮沸至液体呈<strong>红褐色</strong>立即停止加热（不能搅拌、不能久煮）。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 模块 5：高考高频考点精讲 + 互动自测 ==================== -->
+    <section id="section-quiz" class="hidden space-y-6 fade-in-up">
+      <!-- 高考铁元素六大必考母题专题 -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div>
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">高考直通车</span>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900 mt-1">🎓 高考与“铁”有关的六大高频考点精讲</h2>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
+          <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1.5">
+            <div class="font-bold text-blue-900 text-sm">1. 工艺流程：调 pH 除铁离子</div>
+            <p class="text-slate-700 leading-relaxed">
+              Fe(OH)₃ 在 <strong>pH ≈ 3.2~3.7</strong> 即完全沉淀，而 Fe(OH)₂ 需 pH ≈ 9.6（易连带沉淀 Cu²⁺/Mg²⁺）。<br />
+              <strong>标准套路：</strong>①先加 <strong>H₂O₂ / Cl₂</strong> 将 Fe²⁺ 氧化为 Fe³⁺；②再加不引入新杂质的固体（如除 CuCl₂ 中铁加 <strong>CuO / Cu(OH)₂ / CuCO₃</strong>）调 pH 使 Fe³⁺ 沉淀；③过滤！
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+            <div class="font-bold text-amber-900 text-sm">2. 盐类水解：蒸干与灼烧产物</div>
+            <p class="text-slate-700 leading-relaxed">
+              • <strong>FeCl₃ 溶液</strong>直接加热蒸干 → HCl 挥发促水解得 <strong>Fe(OH)₃</strong> → 灼烧得 <strong>Fe₂O₃</strong>。<br />
+              • <strong>制备无水 FeCl₃：</strong>必须在 <strong>干燥 HCl 气流</strong>中加热蒸干！<br />
+              • <strong>Fe₂(SO₄)₃ 溶液</strong>蒸干仍得 <strong>Fe₂(SO₄)₃</strong>（H₂SO₄ 难挥发）；<strong>FeSO₄</strong> 蒸干易被氧化生成碱式硫酸铁。
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
+            <div class="font-bold text-rose-900 text-sm">3. 离子共存高频陷阱</div>
+            <p class="text-slate-700 leading-relaxed">
+              • <strong>Fe³⁺ 不共存：</strong>I⁻、S²⁻、HS⁻、SO₃²⁻（氧化还原）；SCN⁻（络合）；HCO₃⁻、CO₃²⁻、AlO₂⁻（相互促进双水解）。<br />
+              • <strong>Fe²⁺ 不共存：</strong>NO₃⁻(H⁺)、ClO⁻、MnO₄⁻(H⁺)（氧化还原）；S²⁻、OH⁻（沉淀）。
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-purple-50/70 border border-purple-200 space-y-1.5">
+            <div class="font-bold text-purple-900 text-sm">4. 阿伏加德罗常数 Nₐ 易错点</div>
+            <p class="text-slate-700 leading-relaxed">
+              • 1 mol Fe 与足量 Cl₂ 反应转移 <strong>3 Nₐ</strong> 电子；与足量 S 或稀盐酸反应转移 <strong>2 Nₐ</strong>。<br />
+              • 含 1 mol FeCl₃ 的溶液制成 Fe(OH)₃ 胶体，胶体粒子数 <strong>小于 Nₐ</strong>（多个分子聚集成一个胶粒）。<br />
+              • 常温下 56 g Fe 投入足量浓硝酸/浓硫酸发生<strong>钝化</strong>，不能按 3 Nₐ 计算！
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+            <div class="font-bold text-emerald-900 text-sm">5. 铁与稀硝酸反应的“量变定产物”</div>
+            <p class="text-slate-700 leading-relaxed">
+              • <strong>HNO₃ 过量</strong>（n(Fe)/n(HNO₃) ≤ 1/4）：只生成 <strong>Fe³⁺</strong>。<br />
+              • <strong>Fe 过量</strong>（n(Fe)/n(HNO₃) ≥ 3/8）：只生成 <strong>Fe²⁺</strong>（先得 Fe³⁺ 再被过量 Fe 归中）。<br />
+              • <strong>介于 1/4 与 3/8 之间：</strong>同时存在 Fe³⁺ 与 Fe²⁺。
+            </p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+            <div class="font-bold text-indigo-900 text-sm">6. 新型绿色净水剂与高铁电池</div>
+            <p class="text-slate-700 leading-relaxed">
+              • <strong>K₂FeO₄ 制备：</strong>强碱性条件下用 NaClO 氧化 Fe(OH)₃。<br />
+              • <strong>双重作用：</strong>+6 价强氧化性<strong>杀菌消毒</strong> + 还原产物 Fe³⁺ 水解成 Fe(OH)₃ 胶体<strong>吸附净水</strong>。<br />
+              • <strong>高铁电池正极：</strong>FeO₄²⁻ + 3e⁻ + 4H₂O = Fe(OH)₃↓ + 5OH⁻。
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 高频自测题 -->
+      <div class="max-w-4xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div>
+            <h2 class="text-lg font-bold text-slate-900">📝 高考高频考点 · 铁及其化合物自测（10 题）</h2>
+            <p class="text-xs sm:text-sm text-slate-500">涵盖价类二维图、强者优先、调 pH 除杂、FeCl₃ 蒸干灼烧与实验原理，即时批改</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="quiz-score-badge" class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-sm border border-blue-200">
+              得分：0 / 10
+            </span>
+            <button onclick="resetQuiz()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-medium transition">
+              重新作答
+            </button>
+          </div>
+        </div>
+
+        <div id="quiz-container" class="divide-y divide-slate-100 mt-2"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bg-white border-t border-slate-200 py-3.5 text-center text-xs text-slate-500 mt-6">
+    铁及其化合物“价—类”二维图交互学习助手 · 支持坐标点选建图、3D 铁与水蒸气实验、叉形工业流程与高考真题精练
+  </footer>
+
+  <!-- ==================== 交互逻辑与化学知识数据库 ==================== -->
+  <script>
+    /**
+     * 规范化学方程式渲染函数：将 ===(条件) 自动转换为“条件位于等号正上方”的标准排版
+     */
+    function formatEquationHTML(eq) {
+      return eq.replace(/===\(([^)]+)\)/g, (_, cond) => {
+        return `<span class="chem-eq-cond"><span class="cond-top">${cond}</span><span class="eq-bar"></span></span>`;
+      });
+    }
+
+    /**
+     * 1. 物质节点数据 (Nodes)
+     */
+    const SUBSTANCES = {
+      Fe: {
+        id: 'Fe', stage: 1, valKey: '0', catKey: '单质',
+        themeColor: '#2563eb', themeBg: '#eff6ff',
+        formula: 'Fe', name: '铁单质', alias: '还原铁粉 / 纯铁',
+        valence: '0 价', category: '单质', x: 160, y: 528, w: 104, h: 46,
+        swatchColor: '#3b82f6', swatchBorder: '#1d4ed8',
+        colorDesc: '银白色光泽金属（铁粉呈黑色）', nature: '只具有还原性',
+        summary: '处于铁元素最低价态，只能失电子被氧化。遇弱氧化剂升至 +2 价，遇强氧化剂升至 +3 价，遇 O₂ 点燃或水蒸气高温生成混合价态 Fe₃O₄。',
+        properties: [
+          '与非氧化性酸（稀HCl、稀H₂SO₄）、Cu²⁺、S、I₂ 反应生成 +2 价亚铁',
+          '与 Cl₂、Br₂、过量稀HNO₃、热浓H₂SO₄ 等强氧化剂反应生成 +3 价铁',
+          '常温下遇浓硫酸、浓硝酸表面生成致密氧化膜发生【钝化】',
+          '潮湿空气中发生吸氧腐蚀生锈生成 Fe₂O₃·xH₂O'
+        ],
+        equations: [
+          'Fe + 2H⁺ = Fe²⁺ + H₂↑',
+          '2Fe + 3Cl₂ ===(点燃) 2FeCl₃',
+          '3Fe + 4H₂O(g) ===(高温) Fe₃O₄ + 4H₂'
+        ],
+        examTips: '价态思维：0 价在最底端，只有向上的箭头（还原性），产物价态完全由氧化剂强弱决定！'
+      },
+      FeO: {
+        id: 'FeO', stage: 2, valKey: '+2', catKey: '氧化物',
+        themeColor: '#1e293b', themeBg: '#f1f5f9',
+        formula: 'FeO', name: '氧化亚铁', alias: '黑色碱性氧化物',
+        valence: '+2 价', category: '氧化物', x: 415, y: 418, w: 106, h: 46,
+        swatchColor: '#27272a', swatchBorder: '#09090b',
+        colorDesc: '黑色粉末，不溶于水', nature: '碱性氧化物；具有较强还原性',
+        summary: '位于 +2 价氧化物节点：横向具有碱性氧化物通性（加非氧化性酸得 Fe²⁺），纵向具有还原性（空气中受热迅速氧化为 Fe₃O₄）。',
+        properties: [
+          '与非氧化性酸（HCl、稀H₂SO₄）反应生成亚铁盐和水',
+          '与强氧化性酸（如稀HNO₃）发生氧化还原反应生成 Fe³⁺ 和 NO',
+          '在空气中受热易氧化生成黑色 Fe₃O₄',
+          '可由 Fe(OH)₂ 隔绝空气受热分解制得'
+        ],
+        equations: [
+          'FeO + 2H⁺ = Fe²⁺ + H₂O',
+          '6FeO + O₂ ===(△) 2Fe₃O₄',
+          'Fe(OH)₂ ===(隔绝空气, △) FeO + H₂O'
+        ],
+        examTips: 'FeO 是碱性氧化物，但不溶于水，不能与水直接化合生成 Fe(OH)₂。'
+      },
+      Fe3O4: {
+        id: 'Fe3O4', stage: 2, valKey: '+8/3', catKey: '氧化物',
+        themeColor: '#4338ca', themeBg: '#eef2ff',
+        formula: 'Fe₃O₄', name: '四氧化三铁', alias: '磁性氧化铁（磁铁矿主成分）',
+        valence: '+8/3 价（+2,+3混合）', category: '氧化物', x: 415, y: 328, w: 106, h: 46,
+        swatchColor: '#1e293b', swatchBorder: '#0f172a',
+        colorDesc: '黑色晶体，具有强磁性', nature: '复杂氧化物（非碱性氧化物）',
+        summary: '纯净物！可写成 FeO·Fe₂O₃，n(Fe²⁺) : n(Fe³⁺) = 1 : 2。由 Fe 在纯氧中燃烧、Fe 与高温水蒸气反应或 FeO 空气中受热生成。',
+        properties: [
+          '与非氧化性酸反应同时生成 Fe²⁺ 和 Fe³⁺ 两种盐（1:2），因此【不是】碱性氧化物',
+          '与过量稀硝酸等强氧化性酸反应时，+2 价铁被氧化，最终全得 Fe³⁺',
+          '可通过高温 CO、H₂ 或铝热反应还原制取单质铁'
+        ],
+        equations: [
+          'Fe₃O₄ + 8H⁺ = Fe²⁺ + 2Fe³⁺ + 4H₂O',
+          '3Fe + 2O₂ ===(点燃) Fe₃O₄',
+          'Fe₃O₄ + 4CO ===(高温) 3Fe + 4CO₂'
+        ],
+        examTips: '易错点：Fe₃O₄ 是纯净物而不是混合物；遇到稀 HNO₃ 时别忘了其中 1/3 的 +2 价铁会被氧化！'
+      },
+      Fe2O3: {
+        id: 'Fe2O3', stage: 2, valKey: '+3', catKey: '氧化物',
+        themeColor: '#b91c1c', themeBg: '#fef2f2',
+        formula: 'Fe₂O₃', name: '氧化铁', alias: '铁红（赤铁矿/铁锈主成分）',
+        valence: '+3 价', category: '氧化物', x: 415, y: 238, w: 106, h: 46,
+        swatchColor: '#b91c1c', swatchBorder: '#7f1d1d',
+        colorDesc: '红棕色粉末，不溶于水', nature: '碱性氧化物；具有氧化性',
+        summary: '位于 +3 价氧化物节点：横向加酸直接生成 Fe³⁺（工业除铁锈），纵向高温下被 CO、Al 等还原剂还原为单质 Fe（炼铁/铝热焊轨）。',
+        properties: [
+          '与酸（HCl、H₂SO₄、HNO₃）反应生成铁盐（Fe³⁺）和水',
+          '工业高炉炼铁核心原料，高温下被 CO 还原为铁',
+          '与铝粉组成铝热剂，高温下剧烈放热用于焊接铁轨',
+          'Fe(OH)₃ 受热分解或 Fe(OH)₂ 在空气中灼烧最终都得到 Fe₂O₃'
+        ],
+        equations: [
+          'Fe₂O₃ + 6H⁺ = 2Fe³⁺ + 3H₂O',
+          'Fe₂O₃ + 3CO ===(高温) 2Fe + 3CO₂',
+          'Fe₂O₃ + 2Al ===(高温) 2Fe + Al₂O₃'
+        ],
+        examTips: '区分颜色：Fe₂O₃ 是“红棕色”粉末，Fe(OH)₃ 是“红褐色”沉淀。'
+      },
+      FeOH2: {
+        id: 'FeOH2', stage: 3, valKey: '+2', catKey: '碱',
+        themeColor: '#65a30d', themeBg: '#f7fee7',
+        formula: 'Fe(OH)₂', name: '氢氧化亚铁', alias: '极易氧化的白色弱碱',
+        valence: '+2 价', category: '碱(氢氧化物)', x: 625, y: 418, w: 108, h: 46,
+        swatchColor: '#f8fafc', swatchBorder: '#16a34a',
+        colorDesc: '白色絮状沉淀 → 灰绿色 → 红褐色', nature: '不溶性弱碱；极强还原性',
+        summary: '二维图上的核心枢纽！横向与 Fe²⁺ 酸碱互变、隔绝空气受热分解得 FeO；纵向遇 O₂ 迅速氧化为 Fe(OH)₃，空气中灼烧直接得 Fe₂O₃。',
+        properties: [
+          '由可溶性亚铁盐与碱溶液复分解制得，加非氧化性酸溶解恢复 Fe²⁺',
+          '隔绝空气加热分解生成黑色 FeO 和水',
+          '空气中常温即迅速被氧化：白色絮状 → 灰绿色 → 红褐色 Fe(OH)₃',
+          '在空气中直接灼烧，先氧化为 Fe(OH)₃ 再分解为红棕色 Fe₂O₃'
+        ],
+        equations: [
+          'Fe²⁺ + 2OH⁻ = Fe(OH)₂↓',
+          '4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃',
+          'Fe(OH)₂ ===(隔绝空气, △) FeO + H₂O'
+        ],
+        examTips: '对比记忆：Fe(OH)₂ “隔绝空气△”得 FeO（同价横向），“空气中△”得 Fe₂O₃（升价斜向）！'
+      },
+      FeOH3: {
+        id: 'FeOH3', stage: 3, valKey: '+3', catKey: '碱',
+        themeColor: '#9a3412', themeBg: '#fff7ed',
+        formula: 'Fe(OH)₃', name: '氢氧化铁', alias: '红褐色难溶弱碱',
+        valence: '+3 价', category: '碱(氢氧化物)', x: 625, y: 238, w: 108, h: 46,
+        swatchColor: '#9a3412', swatchBorder: '#7c2d12',
+        colorDesc: '红褐色沉淀（胶体亦红褐色透明）', nature: '不溶性弱碱；受热易分解',
+        summary: '位于 +3 价碱节点：横向加酸溶为 Fe³⁺、受热分解得 Fe₂O₃；在强碱性条件下被强氧化剂 ClO⁻ 氧化可升至 +6 价 FeO₄²⁻。',
+        properties: [
+          '受热分解生成红棕色 Fe₂O₃ 固体和水',
+          '与酸（HCl、H₂SO₄等）反应生成 Fe³⁺ 盐溶液',
+          'FeCl₃ 饱和溶液滴入沸水中水解可制得红褐色 Fe(OH)₃ 胶体'
+        ],
+        equations: [
+          'Fe³⁺ + 3OH⁻ = Fe(OH)₃↓',
+          '2Fe(OH)₃ ===(△) Fe₂O₃ + 3H₂O',
+          'FeCl₃ + 3H₂O ===(△) Fe(OH)₃(胶体) + 3HCl'
+        ],
+        examTips: '写制备 Fe(OH)₃ 胶体的方程式时，产物标注“(胶体)”，绝不能加沉淀符号“↓”！'
+      },
+      Fe2Plus: {
+        id: 'Fe2Plus', stage: 4, valKey: '+2', catKey: '盐',
+        themeColor: '#059669', themeBg: '#ecfdf5',
+        formula: 'Fe²⁺ (亚铁盐)', name: '亚铁盐', alias: '如 FeSO₄·7H₂O(绿矾)、FeCl₂',
+        valence: '+2 价', category: '盐', x: 835, y: 418, w: 118, h: 46,
+        swatchColor: '#86efac', swatchBorder: '#16a34a',
+        colorDesc: '水溶液呈浅绿色', nature: '中间价态：强还原性 + 弱氧化性',
+        summary: '“铁三角”的中枢站！向上加氧化剂变 Fe³⁺，向下加活泼金属变 Fe，向左加 OH⁻ 变 Fe(OH)₂；保存时需加铁粉防氧化、加对应酸防水解。',
+        properties: [
+          '还原性：易被 Cl₂、H₂O₂、O₂、酸性 KMnO₄、HNO₃ 氧化为 Fe³⁺',
+          '氧化性：可被 Zn、Al、Mg 等更活泼金属置换出单质铁',
+          '检验：先加 KSCN 无色再加氯水变红；或直接加 K₃[Fe(CN)₆] 生蓝色沉淀'
+        ],
+        equations: [
+          '2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻',
+          '2Fe²⁺ + H₂O₂ + 2H⁺ = 2Fe³⁺ + 2H₂O',
+          'Zn + Fe²⁺ = Zn²⁺ + Fe'
+        ],
+        examTips: '补铁药片常与维生素 C 同服，就是利用维生素 C 的还原性防止 +2 价 Fe²⁺ 被氧化！'
+      },
+      Fe3Plus: {
+        id: 'Fe3Plus', stage: 4, valKey: '+3', catKey: '盐',
+        themeColor: '#d97706', themeBg: '#fffbeb',
+        formula: 'Fe³⁺ (铁盐)', name: '铁盐', alias: '如 FeCl₃、Fe₂(SO₄)₃',
+        valence: '+3 价', category: '盐', x: 835, y: 238, w: 118, h: 46,
+        swatchColor: '#f59e0b', swatchBorder: '#b45309',
+        colorDesc: '水溶液呈棕黄色', nature: '较强氧化性；易水解显酸性',
+        summary: '“铁三角”高价核心！向下可氧化 Fe、Cu、I⁻、SO₂ 降至 Fe²⁺，向左加 OH⁻ 生成红褐色 Fe(OH)₃，向上在强碱+ClO⁻下可升至 +6 价高铁酸根。',
+        properties: [
+          '遇 KSCN 溶液立即变红色（最灵敏特征检验）',
+          '具有较强氧化性，可氧化 Fe、Cu（刻蚀电路板）、I⁻、H₂S、SO₂ 等还原剂',
+          '易发生水解，配制 FeCl₃ 溶液时需加入少量稀盐酸抑制水解'
+        ],
+        equations: [
+          '2Fe³⁺ + Fe = 3Fe²⁺',
+          '2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺',
+          'Fe³⁺ + 3SCN⁻ ⇌ Fe(SCN)₃ (红色)'
+        ],
+        examTips: '铜虽排在铁后，但 Fe³⁺ 氧化性强于 Cu²⁺，故 FeCl₃ 能溶解铜片制印刷电路板！'
+      },
+      FeO4: {
+        id: 'FeO4', stage: 5, valKey: '+6', catKey: '盐',
+        themeColor: '#7e22ce', themeBg: '#faf5ff',
+        formula: 'FeO₄²⁻ (高铁酸盐)', name: '高铁酸盐', alias: '代表：高铁酸钾 K₂FeO₄',
+        valence: '+6 价', category: '盐', x: 835, y: 78, w: 132, h: 46,
+        swatchColor: '#a855f7', swatchBorder: '#6b21a8',
+        colorDesc: '暗紫色固体，水溶液呈紫红色', nature: '极强氧化性（绿色多功能净水剂）',
+        summary: '价类二维图的最高点（+6 价）！因此具有极强氧化性（杀菌消毒），被还原后得到的 Fe³⁺ 水解生成 Fe(OH)₃ 胶体（吸附净水）。',
+        properties: [
+          '铁元素处于 +6 高价态，氧化性强于 Cl₂、KMnO₄，可高效杀菌消毒',
+          '还原产物 Fe³⁺ 水解生成 Fe(OH)₃ 胶体，吸附水中悬浮杂质沉降',
+          '工业上常在强碱性条件下用 NaClO 或 Cl₂ 氧化 Fe³⁺ / Fe(OH)₃ 制备'
+        ],
+        equations: [
+          '2Fe(OH)₃ + 3ClO⁻ + 4OH⁻ = 2FeO₄²⁻ + 3Cl⁻ + 5H₂O',
+          '4FeO₄²⁻ + 10H₂O = 4Fe(OH)₃(胶体) + 3O₂↑ + 8OH⁻'
+        ],
+        examTips: '高考高频简答：K₂FeO₄ 净水两步走——① +6 价强氧化性杀菌消毒；② 还原生成 Fe(OH)₃ 胶体吸附净水！'
+      }
+    };
+
+    /**
+     * 2. 工整正交转化路径数据 (Edges)
+     */
+    const EDGES = [
+      { id: 'e-fe-fe3', from: 'Fe', to: 'Fe3Plus', type: 'triangle', isRedox: true, label: '强氧化剂 (Cl₂ / Br₂ / 稀HNO₃ / KMnO₄ 等)', path: 'M 134 505 L 134 146 Q 134 138 142 138 L 780 138 Q 788 138 788 146 L 788 212', labelPos: { x: 462, y: 138 }, reagents: 'Cl₂、Br₂、过量稀 HNO₃、浓 H₂SO₄(加热)、酸性 KMnO₄', title: 'Fe → Fe³⁺（铁三角核心 · 强氧化剂一步氧化）', equations: ['2Fe + 3Cl₂ ===(点燃) 2FeCl₃', 'Fe + 4H⁺ + NO₃⁻(稀, 过量) = Fe³⁺ + NO↑ + 2H₂O'], notes: '0 价铁遇强氧化剂直接失 3 个电子生成 +3 价。若铁粉过量与稀硝酸反应，生成的 Fe³⁺ 会继续与过量 Fe 归中最终得 Fe²⁺！' },
+      { id: 'e-fe-fe2', from: 'Fe', to: 'Fe2Plus', type: 'triangle', isRedox: true, label: '弱氧化剂 (非氧化性酸 / Cu²⁺ / S / I₂ / Fe³⁺)', path: 'M 212 528 L 824 528 Q 832 528 832 520 L 832 444', labelPos: { x: 525, y: 528 }, reagents: '稀盐酸、稀硫酸、CuSO₄ 溶液、FeCl₃ 溶液、S、I₂', title: 'Fe → Fe²⁺（铁三角核心 · 弱氧化剂氧化）', equations: ['Fe + 2H⁺ = Fe²⁺ + H₂↑', 'Fe + Cu²⁺ = Fe²⁺ + Cu', 'Fe + 2Fe³⁺ = 3Fe²⁺', 'Fe + S ===(△) FeS'], notes: '0 价铁遇弱氧化剂仅失 2 个电子生成 +2 价。顺着 0 价水平线向右再向上直达 Fe²⁺，直观体现“升 2 价”。' },
+      { id: 'e-fe-fe2o3', from: 'Fe', to: 'Fe2O3', type: 'redox', isRedox: true, label: '生锈 (O₂ + H₂O)', path: 'M 182 505 L 208 250 L 359 250', labelPos: { x: 294, y: 250 }, reagents: '潮湿空气中的 O₂ 和 H₂O（电化学吸氧腐蚀）', title: 'Fe → Fe₂O₃（钢铁生锈 · 缓慢氧化）', equations: ['2Fe + O₂ + 2H₂O = 2Fe(OH)₂', '4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃', '2Fe(OH)₃ → Fe₂O₃·xH₂O（铁锈主要成分）'], notes: '钢铁在潮湿空气中发生缓慢吸氧腐蚀，最终生成疏松多孔的红棕色铁锈（主要成分 Fe₂O₃·xH₂O）。' },
+      { id: 'e-fe-fe3o4', from: 'Fe', to: 'Fe3O4', type: 'redox', isRedox: true, label: '①水蒸气(高温) ②O₂点燃', path: 'M 200 505 L 359 332', labelPos: { x: 282, y: 388 }, reagents: '① 高温水蒸气 H₂O(g)；② 纯氧中点燃', title: 'Fe → Fe₃O₄（生成混合价态磁性氧化铁）', equations: ['3Fe + 4H₂O(g) ===(高温) Fe₃O₄ + 4H₂', '3Fe + 2O₂ ===(点燃) Fe₃O₄'], notes: '高频考点！无论是纯氧燃烧还是高温与水蒸气反应，产物都是黑色的 Fe₃O₄，且水蒸气反应中 H₂ 不标“↑”。' },
+      { id: 'e-fe2o3-fe', from: 'Fe2O3', to: 'Fe', type: 'redox', isRedox: true, dashed: true, label: 'CO / Al 高温还原 (炼铁)', path: 'M 362 222 L 168 222 Q 160 222 160 230 L 160 502', labelPos: { x: 262, y: 222 }, reagents: 'CO（高炉炼铁）、Al（铝热反应）、H₂、C', title: 'Fe₂O₃ → Fe（高温还原炼铁 · 降价还原）', equations: ['Fe₂O₃ + 3CO ===(高温) 2Fe + 3CO₂', 'Fe₂O₃ + 2Al ===(高温) 2Fe + Al₂O₃'], notes: '体现 +3 价氧化铁的氧化性：高炉炼铁与野外铝热焊接钢轨均利用此纵向降价转化。' },
+      { id: 'e-fe2-fe', from: 'Fe2Plus', to: 'Fe', type: 'triangle', isRedox: true, dashed: true, label: '活泼金属还原 (Zn / Al / Mg)', path: 'M 854 441 L 854 557 Q 854 565 846 565 L 168 565 Q 160 565 160 557 L 160 554', labelPos: { x: 525, y: 565 }, reagents: 'Zn、Al、Mg 等活动性更强的金属', title: 'Fe²⁺ → Fe（铁三角核心 · 置换还原）', equations: ['Zn + Fe²⁺ = Zn²⁺ + Fe'], notes: '体现 +2 价亚铁离子的氧化性，被更活泼金属从溶液中置换为 0 价铁单质。' },
+      { id: 'e-feo-fe3o4', from: 'FeO', to: 'Fe3O4', type: 'redox', isRedox: true, label: 'O₂ / △', path: 'M 415 395 L 415 354', labelPos: { x: 415, y: 374 }, reagents: '空气中受热（O₂、△）', title: 'FeO → Fe₃O₄（亚铁氧化物受热氧化）', equations: ['6FeO + O₂ ===(△) 2Fe₃O₄'], notes: 'FeO 不稳定，在空气中受热迅速被氧气氧化为更稳定的磁性氧化铁 Fe₃O₄。' },
+      { id: 'e-fe2o3-fe3', from: 'Fe2O3', to: 'Fe3Plus', type: 'nonredox', isRedox: false, label: '酸 (H⁺ · 除铁锈)', path: 'M 415 215 L 415 186 Q 415 178 423 178 L 798 178 Q 806 178 806 186 L 806 212', labelPos: { x: 610, y: 178 }, reagents: '稀盐酸、稀硫酸、稀硝酸等酸溶液', title: 'Fe₂O₃ → Fe³⁺（碱性氧化物通性 · 非氧化还原）', equations: ['Fe₂O₃ + 6H⁺ = 2Fe³⁺ + 3H₂O'], notes: '同为 +3 价横向转化，化合价不变！工业上用稀盐酸/稀硫酸洗去铁锈即利用此反应。' },
+      { id: 'e-feoh3-fe2o3', from: 'FeOH3', to: 'Fe2O3', type: 'nonredox', isRedox: false, label: '△ 分解', path: 'M 571 238 L 471 238', labelPos: { x: 521, y: 238 }, reagents: '加热（△）', title: 'Fe(OH)₃ → Fe₂O₃（难溶性碱通性 · 受热分解）', equations: ['2Fe(OH)₃ ===(△) Fe₂O₃ + 3H₂O'], notes: '难溶性碱受热分解生成对应同价态氧化物和水（非氧化还原）。' },
+      { id: 'e-fe3-feoh3', from: 'Fe3Plus', to: 'FeOH3', type: 'nonredox', isRedox: false, label: 'OH⁻', labelStyle: 'plain', path: 'M 776 228 L 682 228', labelPos: { x: 729, y: 217 }, reagents: '可溶性碱（NaOH 溶液、氨水）', title: 'Fe³⁺ → Fe(OH)₃（盐与碱复分解 · 非氧化还原）', equations: ['Fe³⁺ + 3OH⁻ = Fe(OH)₃↓', 'Fe³⁺ + 3NH₃·H₂O = Fe(OH)₃↓ + 3NH₄⁺'], notes: '立刻产生红褐色沉淀，是检验与沉淀分离 Fe³⁺ 的常用反应。' },
+      { id: 'e-feoh3-fe3', from: 'FeOH3', to: 'Fe3Plus', type: 'nonredox', isRedox: false, label: 'H⁺', labelStyle: 'plain', path: 'M 679 248 L 773 248', labelPos: { x: 729, y: 262 }, reagents: '强酸（HCl、H₂SO₄、HNO₃）', title: 'Fe(OH)₃ → Fe³⁺（酸碱中和 · 非氧化还原）', equations: ['Fe(OH)₃ + 3H⁺ = Fe³⁺ + 3H₂O'], notes: '红褐色沉淀溶解，溶液变为棕黄色 Fe³⁺ 溶液。' },
+      { id: 'e-feo-fe2', from: 'FeO', to: 'Fe2Plus', type: 'nonredox', isRedox: false, label: '非氧化性酸 (H⁺)', path: 'M 415 441 L 415 468 Q 415 476 423 476 L 802 476 Q 810 476 810 468 L 810 444', labelPos: { x: 612, y: 476 }, reagents: '稀盐酸、稀硫酸等非氧化性酸', title: 'FeO → Fe²⁺（碱性氧化物通性 · 非氧化还原）', equations: ['FeO + 2H⁺ = Fe²⁺ + H₂O'], notes: '同为 +2 价横向转化，化合价不变；若改用稀硝酸则会发生氧化还原生成 Fe³⁺ 和 NO！' },
+      { id: 'e-feoh2-feo', from: 'FeOH2', to: 'FeO', type: 'nonredox', isRedox: false, label: '隔氧 / △', path: 'M 571 418 L 471 418', labelPos: { x: 521, y: 418 }, reagents: '隔绝空气加热（△）', title: 'Fe(OH)₂ → FeO（难溶性碱通性 · 隔氧受热分解）', equations: ['Fe(OH)₂ ===(隔绝空气, △) FeO + H₂O'], notes: '必须强调“隔绝空气”！这样才发生同价态横向分解得黑色 FeO。' },
+      { id: 'e-fe2-feoh2', from: 'Fe2Plus', to: 'FeOH2', type: 'nonredox', isRedox: false, label: 'OH⁻', labelStyle: 'plain', path: 'M 776 408 L 682 408', labelPos: { x: 729, y: 397 }, reagents: 'NaOH 溶液或氨水（除氧条件）', title: 'Fe²⁺ → Fe(OH)₂（盐与碱复分解 · 非氧化还原）', equations: ['Fe²⁺ + 2OH⁻ = Fe(OH)₂↓'], notes: '生成白色絮状沉淀，但在空气中极易迅速变为灰绿色并最终变为红褐色。' },
+      { id: 'e-feoh2-fe2', from: 'FeOH2', to: 'Fe2Plus', type: 'nonredox', isRedox: false, label: 'H⁺', labelStyle: 'plain', path: 'M 679 428 L 773 428', labelPos: { x: 729, y: 442 }, reagents: '非氧化性酸（稀HCl、稀H₂SO₄）', title: 'Fe(OH)₂ → Fe²⁺（酸碱中和 · 非氧化还原）', equations: ['Fe(OH)₂ + 2H⁺ = Fe²⁺ + 2H₂O'], notes: '与非氧化性酸发生复分解中和；若遇稀硝酸则会同时被氧化为 Fe³⁺。' },
+      { id: 'e-feoh2-feoh3', from: 'FeOH2', to: 'FeOH3', type: 'redox', isRedox: true, label: 'O₂ + H₂O', path: 'M 625 395 L 625 264', labelPos: { x: 625, y: 328 }, reagents: '空气中的 O₂ 和 H₂O', title: 'Fe(OH)₂ → Fe(OH)₃（经典变色氧化）', equations: ['4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃'], notes: '高中化学必考现象：白色絮状沉淀迅速变为灰绿色，最终变为红褐色沉淀！' },
+      { id: 'e-feoh2-fe2o3', from: 'FeOH2', to: 'Fe2O3', type: 'redox', isRedox: true, label: '空气中 △', path: 'M 594 395 L 456 263', labelPos: { x: 525, y: 328 }, reagents: '在空气中直接加热灼烧（O₂ + △）', title: 'Fe(OH)₂ → Fe₂O₃（空气中灼烧 · 氧化+分解）', equations: ['4Fe(OH)₂ + O₂ ===(△) 2Fe₂O₃ + 4H₂O'], notes: '既发生了纵向氧化（+2 → +3），又发生了横向受热脱水分解（碱 → 氧化物），所以最终固体是红棕色 Fe₂O₃！' },
+      { id: 'e-fe2-fe3', from: 'Fe2Plus', to: 'Fe3Plus', type: 'triangle', isRedox: true, label: '氧化剂 (Cl₂/H₂O₂/O₂)', path: 'M 822 395 L 822 264', labelPos: { x: 750, y: 328 }, reagents: 'Cl₂、H₂O₂(H⁺)、O₂(H⁺)、酸性 KMnO₄、HNO₃', title: 'Fe²⁺ → Fe³⁺（铁三角核心 · 亚铁氧化）', equations: ['2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻', '2Fe²⁺ + H₂O₂ + 2H⁺ = 2Fe³⁺ + 2H₂O', '5Fe²⁺ + MnO₄⁻ + 8H⁺ = 5Fe³⁺ + Mn²⁺ + 4H₂O'], notes: '除去 FeCl₃ 中的 FeCl₂ 杂质常通入 Cl₂ 或滴加绿色氧化剂 H₂O₂，不引入新杂质。' },
+      { id: 'e-fe3-fe2', from: 'Fe3Plus', to: 'Fe2Plus', type: 'triangle', isRedox: true, label: '还原剂 (Fe/Cu/I⁻)', path: 'M 848 261 L 848 392', labelPos: { x: 912, y: 328 }, reagents: 'Fe、Cu、I⁻、H₂S、SO₂', title: 'Fe³⁺ → Fe²⁺（铁三角核心 · 铁离子还原）', equations: ['2Fe³⁺ + Fe = 3Fe²⁺', '2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺', '2Fe³⁺ + 2I⁻ = 2Fe²⁺ + I₂'], notes: '工业刻蚀覆铜板（2Fe³⁺ + Cu）与除去 FeCl₂ 中 FeCl₃（加过量铁粉）的核心转化。' },
+      { id: 'e-fe3-feo4', from: 'Fe3Plus', to: 'FeO4', type: 'redox', isRedox: true, label: 'ClO⁻ + OH⁻ 强氧化', path: 'M 824 215 L 824 104', labelPos: { x: 752, y: 112 }, reagents: '次氯酸钠 NaClO（或 Cl₂）+ 强碱 NaOH/KOH', title: 'Fe³⁺ / Fe(OH)₃ → FeO₄²⁻（制备 +6 价高铁酸盐）', equations: ['2Fe(OH)₃ + 3ClO⁻ + 4OH⁻ = 2FeO₄²⁻ + 3Cl⁻ + 5H₂O', '2Fe³⁺ + 3ClO⁻ + 10OH⁻ = 2FeO₄²⁻ + 3Cl⁻ + 5H₂O'], notes: '必须在强碱性条件下，用强氧化剂才能将 +3 价铁进一步氧化到最高 +6 价。' },
+      { id: 'e-feo4-fe3', from: 'FeO4', to: 'Fe3Plus', type: 'redox', isRedox: true, label: '杀菌消毒还原', path: 'M 848 101 L 848 212', labelPos: { x: 912, y: 158 }, reagents: '水中细菌、还原性有机物或酸性条件', title: 'FeO₄²⁻ → Fe³⁺ / Fe(OH)₃(胶体)（消毒净水）', equations: ['4FeO₄²⁻ + 10H₂O = 4Fe(OH)₃(胶体) + 3O₂↑ + 8OH⁻'], notes: '+6 价强氧化性杀菌消毒，还原得到的 Fe³⁺ 水解生成 Fe(OH)₃ 胶体吸附悬浮杂质。' }
+    ];
+
+    const IDENTIFY_CALLOUTS = {
+      idFe3: {
+        id: 'idFe3', stage: 5, targetNode: 'Fe3Plus', title: 'Fe³⁺ 特征鉴别方法',
+        arrowPath: 'M 894 234 L 938 216', box: { x: 942, y: 186, w: 164, h: 64 },
+        badgeTitle: '🔍 鉴别 Fe³⁺', line1: '① KSCN → 红色溶液', line2: '② NaOH → 红褐色沉淀', titleColor: '#92400e',
+        equations: ['Fe³⁺ + 3SCN⁻ ⇌ Fe(SCN)₃（红色络合物）', 'Fe³⁺ + 3OH⁻ = Fe(OH)₃↓（红褐色沉淀）'],
+        details: [
+          '【KSCN 法（最灵敏）】滴加 KSCN 溶液，立即呈红色，注意生成的是可溶络合物而非沉淀。',
+          '【NaOH 法】加入 NaOH 溶液，立即生成红褐色沉淀。',
+          '【苯酚法（有机拓展）】滴加苯酚溶液，溶液呈紫色。'
+        ],
+        tip: '鉴别反应虽不改变铁的价态，但在推断题和工艺流程题中是确认坐标位置的黄金钥匙！'
+      },
+      idFe2: {
+        id: 'idFe2', stage: 5, targetNode: 'Fe2Plus', title: 'Fe²⁺ 特征鉴别方法',
+        arrowPath: 'M 894 422 L 938 440', box: { x: 942, y: 412, w: 164, h: 78 },
+        badgeTitle: '🔍 鉴别 Fe²⁺', line1: '① K₃[Fe(CN)₆] → 蓝色沉淀', line2: '② KSCN无色 + 氯水 → 红色', line3: '③ NaOH → 白→灰绿→红褐', titleColor: '#065f46',
+        equations: ['K⁺ + Fe²⁺ + [Fe(CN)₆]³⁻ = KFe[Fe(CN)₆]↓（蓝色沉淀）', '2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻；Fe³⁺ + 3SCN⁻ ⇌ Fe(SCN)₃'],
+        details: [
+          '【铁氰化钾 K₃[Fe(CN)₆] 法（抗干扰神器）】生成特征蓝色沉淀，即使含大量 Fe³⁺ 也不受干扰！',
+          '【KSCN + 氯水法（无 Fe³⁺ 时）】先加 KSCN 无明显现象，再加氯水变红色（顺序绝不能反）。',
+          '【NaOH 沉淀变色法】白色絮状沉淀 → 灰绿色 → 红褐色。'
+        ],
+        tip: '高考最爱考“在 FeCl₃ 溶液中检验是否含少量 Fe²⁺”：首选 K₃[Fe(CN)₆]（蓝沉淀）！'
+      }
+    };
+
+    /**
+     * 2.8 强强相争 · 弱弱收兵 · 强者优先 交互烧杯场景数据
+     */
+    const REDOX_SCENARIOS = [
+      {
+        btn: '① FeCl₃ + CuCl₂ 加 Fe 粉',
+        reagentLabel: '向 Fe³⁺ + Cu²⁺ 混合液中加入 Fe 粉',
+        reagentType: 'solid-fe',
+        rule: '<strong>氧化性：Fe³⁺ &gt; Cu²⁺</strong>（强者优先！）→ 铁粉优先还原 <strong>Fe³⁺</strong>，待 Fe³⁺ 耗尽后才置换 <strong>Cu²⁺</strong> 析出紫红色铜！',
+        step1Title: '第 1 步（强者优先）：Fe 优先还原 Fe³⁺',
+        step1Eq: '2Fe³⁺ + Fe = 3Fe²⁺',
+        step2Title: '第 2 步（随后反应）：Fe 再置换 Cu²⁺',
+        step2Eq: 'Cu²⁺ + Fe = Fe²⁺ + Cu',
+        phases: [
+          { badge: '少量 Fe（第1步）', liqColor: '#84cc16', liqAlpha: 0.35, ions: ['Fe³⁺', 'Cu²⁺', 'Fe²⁺'], solids: [], gas: false, status: 'Fe³⁺ 正在被还原为 Fe²⁺，溶液由棕黄变黄绿，此时<strong>尚无铜析出</strong>！', ionsText: '溶液含：Fe³⁺(余)、Fe²⁺(新)、Cu²⁺(未动)；底部固体：无' },
+          { badge: '恰好耗尽 Fe³⁺（拐点）', liqColor: '#14b8a6', liqAlpha: 0.38, ions: ['Cu²⁺', 'Fe²⁺', 'Fe²⁺'], solids: [], gas: false, status: 'Fe³⁺ 刚好完全转化为 Fe²⁺，溶液呈蓝绿色（Cu²⁺ + Fe²⁺），再加铁粉将开始析出铜！', ionsText: '溶液含：Fe²⁺、Cu²⁺；底部固体：无' },
+          { badge: '继续加 Fe（第2步）', liqColor: '#34d399', liqAlpha: 0.36, ions: ['Fe²⁺', 'Fe²⁺', 'Cu²⁺'], solids: ['Cu'], gas: false, status: '开始发生置换反应，烧杯底部析出<strong>紫红色 Cu 粉</strong>！', ionsText: '溶液含：Fe²⁺、Cu²⁺(余)；底部固体：纯净 Cu 粉' },
+          { badge: '过量 Fe（反应完全）', liqColor: '#4ade80', liqAlpha: 0.34, ions: ['Fe²⁺', 'Fe²⁺', 'Fe²⁺'], solids: ['Cu', 'Fe'], gas: false, status: 'Fe³⁺ 和 Cu²⁺ 均反应完毕，溶液呈纯净浅绿色，底部有 Cu 粉和过量 Fe 粉！', ionsText: '溶液含：纯净 Fe²⁺；底部固体：Cu 粉 + 过量 Fe 粉' }
+        ]
+      },
+      {
+        btn: '② FeI₂ 溶液通 Cl₂',
+        reagentLabel: '向 Fe²⁺ + I⁻ 混合液中通入 Cl₂',
+        reagentType: 'gas-cl2',
+        rule: '<strong>还原性：I⁻ &gt; Fe²⁺</strong>（强者优先！）→ 强氧化剂 Cl₂ 优先氧化 <strong>I⁻</strong> 得 I₂，待 I⁻ 耗尽后再氧化 <strong>Fe²⁺</strong> 得 Fe³⁺！',
+        step1Title: '第 1 步（强者优先）：Cl₂ 优先氧化 I⁻',
+        step1Eq: '2I⁻ + Cl₂ = I₂ + 2Cl⁻',
+        step2Title: '第 2 步（随后反应）：Cl₂ 再氧化 Fe²⁺',
+        step2Eq: '2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻',
+        phases: [
+          { badge: '少量 Cl₂（第1步）', liqColor: '#ca8a04', liqAlpha: 0.32, ions: ['Fe²⁺', 'I⁻', 'I₂'], solids: [], gas: false, status: '仅 I⁻ 被氧化生成棕黄色碘水（淀粉变蓝），Fe²⁺ 尚未反应！', ionsText: '溶液含：Fe²⁺(未动)、I⁻(余)、I₂、Cl⁻' },
+          { badge: 'I⁻ 恰好氧化完全', liqColor: '#a16207', liqAlpha: 0.42, ions: ['Fe²⁺', 'I₂', 'Cl⁻'], solids: [], gas: false, status: '2 mol I⁻ 消耗 1 mol Cl₂，此时滴加 KSCN 仍<strong>不变红</strong>！', ionsText: '溶液含：Fe²⁺、I₂、Cl⁻' },
+          { badge: '继续通 Cl₂（第2步）', liqColor: '#92400e', liqAlpha: 0.48, ions: ['Fe²⁺', 'Fe³⁺', 'I₂'], solids: [], gas: false, status: 'Fe²⁺ 开始被氧化为 Fe³⁺，滴加 KSCN 开始变<strong>红色</strong>！', ionsText: '溶液含：Fe²⁺(余)、Fe³⁺(新)、I₂、Cl⁻' },
+          { badge: '过量 Cl₂（完全氧化）', liqColor: '#78350f', liqAlpha: 0.55, ions: ['Fe³⁺', 'I₂', 'Cl⁻'], solids: [], gas: false, status: '总反应：2Fe²⁺ + 4I⁻ + 3Cl₂ = 2Fe³⁺ + 2I₂ + 6Cl⁻', ionsText: '溶液含：Fe³⁺、I₂、Cl⁻' }
+        ]
+      },
+      {
+        btn: '③ FeBr₂ 溶液通 Cl₂',
+        reagentLabel: '向 Fe²⁺ + Br⁻ 混合液中通入 Cl₂',
+        reagentType: 'gas-cl2',
+        rule: '<strong>还原性：Fe²⁺ &gt; Br⁻</strong>（强者优先！）→ 与 FeI₂ 相反！Cl₂ 优先氧化 <strong>Fe²⁺</strong> 得 Fe³⁺，耗尽后再氧化 <strong>Br⁻</strong> 得 Br₂！',
+        step1Title: '第 1 步（强者优先）：Cl₂ 优先氧化 Fe²⁺',
+        step1Eq: '2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻',
+        step2Title: '第 2 步（随后反应）：Cl₂ 再氧化 Br⁻',
+        step2Eq: '2Br⁻ + Cl₂ = Br₂ + 2Cl⁻',
+        phases: [
+          { badge: '少量 Cl₂（第1步）', liqColor: '#eab308', liqAlpha: 0.35, ions: ['Fe²⁺', 'Fe³⁺', 'Br⁻'], solids: [], gas: false, status: 'Fe²⁺ 优先被氧化，溶液变黄，滴加 KSCN 立刻变<strong>红色</strong>，Br⁻ 尚未反应！', ionsText: '溶液含：Fe²⁺(余)、Fe³⁺(新)、Br⁻(未动)、Cl⁻' },
+          { badge: 'Fe²⁺ 恰好氧化完全', liqColor: '#d97706', liqAlpha: 0.42, ions: ['Fe³⁺', 'Br⁻', 'Cl⁻'], solids: [], gas: false, status: 'Fe²⁺ 全部变为 Fe³⁺，尚未产生溴单质 Br₂。', ionsText: '溶液含：Fe³⁺、Br⁻、Cl⁻' },
+          { badge: '继续通 Cl₂（第2步）', liqColor: '#ea580c', liqAlpha: 0.48, ions: ['Fe³⁺', 'Br⁻', 'Br₂'], solids: [], gas: false, status: '开始生成橙红色 Br₂，用 CCl₄ 萃取下层呈橙红色！', ionsText: '溶液含：Fe³⁺、Br⁻(余)、Br₂、Cl⁻' },
+          { badge: '过量 Cl₂（完全氧化）', liqColor: '#c2410c', liqAlpha: 0.56, ions: ['Fe³⁺', 'Br₂', 'Cl⁻'], solids: [], gas: false, status: '总反应：2Fe²⁺ + 4Br⁻ + 3Cl₂ = 2Fe³⁺ + 2Br₂ + 6Cl⁻', ionsText: '溶液含：Fe³⁺、Br₂、Cl⁻' }
+        ]
+      },
+      {
+        btn: '④ FeCl₃ + HCl 加 Fe 粉',
+        reagentLabel: '向 Fe³⁺ + H⁺ 混合液中加入 Fe 粉',
+        reagentType: 'solid-fe',
+        rule: '<strong>氧化性：Fe³⁺ &gt; H⁺</strong>（强者优先！）→ 铁粉优先与 <strong>Fe³⁺</strong> 反应（无气体），待 Fe³⁺ 耗尽后才与 <strong>H⁺</strong> 反应冒出 <strong>H₂ 气泡</strong>！',
+        step1Title: '第 1 步（强者优先）：Fe 优先还原 Fe³⁺',
+        step1Eq: '2Fe³⁺ + Fe = 3Fe²⁺',
+        step2Title: '第 2 步（随后反应）：Fe 再与 H⁺ 置换出 H₂',
+        step2Eq: 'Fe + 2H⁺ = Fe²⁺ + H₂↑',
+        phases: [
+          { badge: '少量 Fe（无气泡阶段）', liqColor: '#eab308', liqAlpha: 0.36, ions: ['Fe³⁺', 'Fe²⁺', 'H⁺'], solids: [], gas: false, status: '铁粉溶解，溶液棕黄色变浅，此时<strong>尚无气泡冒出</strong>！', ionsText: '溶液含：Fe³⁺(余)、Fe²⁺(新)、H⁺(未动)' },
+          { badge: 'Fe³⁺ 恰好耗尽（拐点）', liqColor: '#86efac', liqAlpha: 0.38, ions: ['Fe²⁺', 'Fe²⁺', 'H⁺'], solids: [], gas: false, status: '溶液变为浅绿色，滴 KSCN 不变红，再加铁粉将立刻冒泡！', ionsText: '溶液含：Fe²⁺、H⁺' },
+          { badge: '继续加 Fe（产生气泡）', liqColor: '#4ade80', liqAlpha: 0.36, ions: ['Fe²⁺', 'Fe²⁺', 'H⁺'], solids: ['Fe'], gas: true, status: '烧杯中铁粉表面迅速冒出大量<strong>无色 H₂ 气泡</strong>！', ionsText: '溶液含：Fe²⁺、H⁺(余)；气体：H₂↑' },
+          { badge: '过量 Fe（完全反应）', liqColor: '#4ade80', liqAlpha: 0.34, ions: ['Fe²⁺', 'Fe²⁺', 'Fe²⁺'], solids: ['Fe'], gas: false, status: 'H⁺ 耗尽停止冒泡，得到浅绿色 FeCl₂ 溶液与剩余铁粉！', ionsText: '溶液含：纯净 Fe²⁺；底部固体：过量 Fe 粉' }
+        ]
+      }
+    ];
+
+    const EQUATIONS_DB = [
+      { path: 'Fe → Fe₃O₄', type: '氧化还原', eq: '3Fe + 4H₂O(g) ===(高温) Fe₃O₄ + 4H₂', note: '高温水蒸气氧化，产物为黑色磁性固体，H₂不标↑' },
+      { path: 'Fe → Fe₃O₄', type: '氧化还原', eq: '3Fe + 2O₂ ===(点燃) Fe₃O₄', note: '剧烈燃烧，火星四射，生成黑色固体' },
+      { path: 'Fe → FeCl₃', type: '铁三角', eq: '2Fe + 3Cl₂ ===(点燃) 2FeCl₃', note: '强氧化剂 Cl₂ 将铁直接氧化为 +3 价，产生棕褐色烟' },
+      { path: 'Fe → Fe²⁺', type: '铁三角', eq: 'Fe + 2H⁺ = Fe²⁺ + H₂↑', note: '遇稀盐酸、稀硫酸等非氧化性酸只生成 +2 价' },
+      { path: 'Fe → Fe²⁺', type: '铁三角', eq: 'Fe + Cu²⁺ = Fe²⁺ + Cu', note: '湿法炼铜与刻蚀废液回收铜原理' },
+      { path: 'FeO → Fe₃O₄', type: '氧化还原', eq: '6FeO + O₂ ===(△) 2Fe₃O₄', note: '氧化亚铁不稳定，在空气中受热迅速氧化为 Fe₃O₄' },
+      { path: 'Fe(OH)₂ → FeO', type: '非氧化还原', eq: 'Fe(OH)₂ ===(隔绝空气, △) FeO + H₂O', note: '隔绝空气受热分解才得同价态 FeO' },
+      { path: 'Fe(OH)₂ → Fe₂O₃', type: '氧化还原', eq: '4Fe(OH)₂ + O₂ ===(△) 2Fe₂O₃ + 4H₂O', note: '在空气中灼烧，氧化与分解一步完成得红棕色 Fe₂O₃' },
+      { path: 'Fe²⁺ → Fe³⁺', type: '铁三角', eq: '2Fe²⁺ + Cl₂ = 2Fe³⁺ + 2Cl⁻', note: '溶液由浅绿色变棕黄色；用于除 FeCl₃ 中的 FeCl₂ 及废液再生' },
+      { path: 'Fe²⁺ → Fe³⁺', type: '铁三角', eq: '2Fe²⁺ + H₂O₂ + 2H⁺ = 2Fe³⁺ + 2H₂O', note: '绿色氧化剂，产物为水，不引入新杂质' },
+      { path: 'Fe²⁺ → Fe³⁺', type: '铁三角', eq: '5Fe²⁺ + MnO₄⁻ + 8H⁺ = 5Fe³⁺ + Mn²⁺ + 4H₂O', note: '酸性高锰酸钾紫红色褪去，常用于氧化还原滴定测铁含量' },
+      { path: 'Fe³⁺ → Fe²⁺', type: '铁三角', eq: '2Fe³⁺ + Fe = 3Fe²⁺', note: '归中反应；用于除去 FeCl₂ 中的 FeCl₃ 杂质及保存亚铁盐' },
+      { path: 'Fe³⁺ → Fe²⁺', type: '铁三角', eq: '2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺', note: '氯化铁溶液刻蚀印刷电路板（覆铜板）的核心反应' },
+      { path: 'Fe³⁺ → Fe²⁺', type: '铁三角', eq: '2Fe³⁺ + 2I⁻ = 2Fe²⁺ + I₂', note: '因此 Fe³⁺ 与 I⁻ 在溶液中不能大量共存！' },
+      { path: 'Fe(OH)₂ → Fe(OH)₃', type: '氧化还原', eq: '4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃', note: '白色絮状沉淀 → 灰绿色 → 红褐色沉淀（必考现象）' },
+      { path: 'Fe(OH)₃ → Fe₂O₃', type: '非氧化还原', eq: '2Fe(OH)₃ ===(△) Fe₂O₃ + 3H₂O', note: '红褐色难溶碱受热分解为红棕色氧化铁' },
+      { path: 'Fe₃O₄ → 盐', type: '非氧化还原', eq: 'Fe₃O₄ + 8H⁺ = Fe²⁺ + 2Fe³⁺ + 4H₂O', note: '与非氧化性酸反应生成 1:2 的亚铁盐和铁盐，证明含两种价态' },
+      { path: 'Fe₂O₃ → Fe', type: '氧化还原', eq: 'Fe₂O₃ + 3CO ===(高温) 2Fe + 3CO₂', note: '高炉炼铁主反应' },
+      { path: 'Fe₂O₃ → Fe', type: '氧化还原', eq: 'Fe₂O₃ + 2Al ===(高温) 2Fe + Al₂O₃', note: '铝热反应，放出大量热，用于野外焊接钢轨' },
+      { path: 'Fe³⁺ 检验', type: '络合反应', eq: 'Fe³⁺ + 3SCN⁻ ⇌ Fe(SCN)₃', note: '溶液立即变为红色（硫氰化铁为可溶络合物，不写↓）' },
+      { path: 'FeCl₃ → 胶体', type: '水解反应', eq: 'FeCl₃ + 3H₂O ===(△) Fe(OH)₃(胶体) + 3HCl', note: '饱和 FeCl₃ 滴入沸水煮沸至红褐色，具有丁达尔效应' },
+      { path: 'Fe³⁺ → FeO₄²⁻', type: '氧化还原', eq: '2Fe(OH)₃ + 3ClO⁻ + 4OH⁻ = 2FeO₄²⁻ + 3Cl⁻ + 5H₂O', note: '碱性条件下强氧化剂制备 +6 价高铁酸盐' }
+    ];
+
+    const COLOR_CARDS = [
+      { formula: 'Fe (铁块/铁粉)', colorName: '银白色 / 黑色粉末', hex: '#94a3b8', textDark: false, note: '细铁粉因光散射呈黑色' },
+      { formula: 'FeO / Fe₃O₄', colorName: '黑色固体', hex: '#1e293b', textDark: false, note: 'Fe₃O₄ 有强磁性' },
+      { formula: 'Fe₂O₃ (铁红)', colorName: '红棕色粉末', hex: '#b91c1c', textDark: false, note: '赤铁矿与铁锈主成分' },
+      { formula: 'Fe(OH)₂', colorName: '白色絮状沉淀', hex: '#f8fafc', textDark: true, note: '极易变灰绿→红褐色' },
+      { formula: 'Fe(OH)₃', colorName: '红褐色沉淀/胶体', hex: '#9a3412', textDark: false, note: '受热分解生成 Fe₂O₃' },
+      { formula: 'Fe²⁺ 溶液', colorName: '浅绿色溶液', hex: '#bbf7d0', textDark: true, note: '绿矾 FeSO₄·7H₂O 亦浅绿' },
+      { formula: 'Fe³⁺ 溶液', colorName: '棕黄色溶液', hex: '#fcd34d', textDark: true, note: '浓溶液呈红棕色' },
+      { formula: 'Fe(SCN)₃', colorName: '红色溶液', hex: '#dc2626', textDark: false, note: 'Fe³⁺ 特征显色，非沉淀' },
+      { formula: 'K₂FeO₄ (FeO₄²⁻)', colorName: '暗紫固体 / 紫红液', hex: '#7e22ce', textDark: false, note: '+6价强氧化净水剂' },
+      { formula: 'Fe²⁺ + K₃[Fe(CN)₆]', colorName: '特征蓝色沉淀', hex: '#1d4ed8', textDark: false, note: '含Fe³⁺时检Fe²⁺神器' }
+    ];
+
+    const QUIZ_QUESTIONS = [
+      { q: '1. 在铁的“价—类”二维图中，下列关于转化方向的说法正确的是（ ）', options: ['A. 横向转化（同化合价不同类别）一定属于氧化还原反应', 'B. 纵向或斜向转化（化合价改变）一定属于氧化还原反应', 'C. Fe₂O₃ 与水直接化合可以横向一步转化为 Fe(OH)₃', 'D. Fe₃O₄ 属于碱性氧化物，位于 +3 价氧化物坐标点'], answer: 1, explanation: '解析：化合价发生变化（纵向/斜向）一定涉及电子转移，必为氧化还原反应（B正确）。A错，横向化合价不变为非氧化还原；C错，Fe₂O₃ 不溶于水；D错，Fe₃O₄ 不是碱性氧化物。' },
+      { q: '2. 下列铁的化合物中，不能通过单质铁与其他单质直接化合制得的是（ ）', options: ['A. FeCl₃', 'B. Fe₃O₄', 'C. FeS', 'D. FeCl₂'], answer: 3, explanation: '解析：Cl₂ 氧化性很强，Fe 与 Cl₂ 直接化合只能生成 FeCl₃，不能直接化合得到 FeCl₂（D符合题意）。' },
+      { q: '3. 要证明某 FeCl₃ 溶液中混有少量 Fe²⁺，最可靠且不受 Fe³⁺ 干扰的试剂是（ ）', options: ['A. 先加 KSCN 溶液，再加氯水', 'B. 加入足量 NaOH 溶液观察白色沉淀', 'C. 滴加铁氰化钾 K₃[Fe(CN)₆] 溶液', 'D. 滴加紫色石蕊试液'], answer: 2, explanation: '解析：K₃[Fe(CN)₆] 只与 Fe²⁺ 产生特征蓝色沉淀，不受大量 Fe³⁺ 干扰！' },
+      { q: '4. 工业上用 FeCl₃ 溶液刻蚀铜制印刷电路板，发生反应的离子方程式正确的是（ ）', options: ['A. Fe³⁺ + Cu = Fe²⁺ + Cu²⁺', 'B. 2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺', 'C. 2Fe³⁺ + 3Cu = 2Fe + 3Cu²⁺', 'D. Fe²⁺ + Cu = Fe + Cu²⁺'], answer: 1, explanation: '解析：Cu 只能将 Fe³⁺ 还原至 Fe²⁺ 而不能还原到 Fe，电荷与原子均守恒的是 B。' },
+      { q: '5. 实验室为除去 FeCl₂ 溶液中混有的少量 FeCl₃ 杂质，应采取的最佳操作是（ ）', options: ['A. 通入足量 Cl₂', 'B. 加入适量 NaOH 溶液后过滤', 'C. 加入过量铜粉充分反应后过滤', 'D. 加入过量还原铁粉充分反应后过滤'], answer: 3, explanation: '解析：利用 2Fe³⁺ + Fe = 3Fe²⁺，加过量铁粉既将杂质转化为主产物又不引入新杂质！' },
+      { q: '6. 向含 FeCl₃ 与 CuCl₂ 的混合溶液中加入少量铁粉，依据“强者优先”原则最先发生的反应是（ ）', options: ['A. Fe + Cu²⁺ = Fe²⁺ + Cu', 'B. 2Fe³⁺ + Fe = 3Fe²⁺', 'C. 2Fe³⁺ + Cu = 2Fe²⁺ + Cu²⁺', 'D. Fe + 2H₂O = Fe(OH)₂ + H₂↑'], answer: 1, explanation: '解析：氧化性 Fe³⁺ > Cu²⁺，铁粉优先还原 Fe³⁺，耗尽后才会置换出铜！' },
+      { q: '7. 实验室制备 Fe(OH)₂ 时，下列防氧化措施错误的是（ ）', options: ['A. 变色反应为 4Fe(OH)₂ + O₂ + 2H₂O = 4Fe(OH)₃', 'B. 将配制溶液用的蒸馏水提前煮沸可赶走溶解氧', 'C. 在 FeSO₄ 液面上加一层四氯化碳（CCl₄）进行液封', 'D. 将盛有 NaOH 溶液的长胶头滴管伸入 FeSO₄ 液面下再挤出'], answer: 2, explanation: '解析：CCl₄ 密度比水大，会沉在底部无法液封！应使用苯、植物油或煤油。' },
+      { q: '8. 高温下铁粉与水蒸气反应生成 Fe₃O₄ 和 H₂，关于该反应说法正确的是（ ）', options: ['A. 产物 Fe₃O₄ 中所有铁元素均为 +8/3 价，不存在 +2 价铁', 'B. 该反应中 H₂O 是氧化剂，Fe 是还原剂', 'C. 常温下铁与水也能剧烈发生上述反应', 'D. 每生成 1 mol Fe₃O₄ 转移 3 mol 电子'], answer: 1, explanation: '解析：H 由 +1 降至 0（H₂O作氧化剂），Fe 升价作还原剂（B正确）；每生成 1 mol Fe₃O₄ 转移 8 mol 电子。' },
+      { q: '9. 【高考高频】要除去 CuCl₂ 酸性溶液中混有的少量 FeCl₂，最合理的试剂组合是（ ）', options: ['A. 先加氨水调 pH，再过滤', 'B. 先加 H₂O₂ 氧化 Fe²⁺，再加 CuO 调 pH 使 Fe³⁺ 沉淀后过滤', 'C. 直接加入 NaOH 溶液使 Fe²⁺ 沉淀后过滤', 'D. 直接加入过量铁粉后过滤'], answer: 1, explanation: '解析：先氧化（H₂O₂ 将 Fe²⁺ → Fe³⁺，不引入新杂质），再用 CuO / Cu(OH)₂ 调 pH 至 3.2~4 之间使 Fe(OH)₃ 完全沉淀而 Cu²⁺ 不沉淀，过滤即得纯净 CuCl₂！' },
+      { q: '10. 【高考高频】将 FeCl₃ 溶液在空气中直接加热蒸干并充分灼烧，最终得到的固体是（ ）', options: ['A. 无水 FeCl₃', 'B. Fe(OH)₃', 'C. Fe₂O₃', 'D. FeO'], answer: 2, explanation: '解析：FeCl₃ 水解生成 Fe(OH)₃ 和挥发性 HCl，加热蒸干得 Fe(OH)₃，继续灼烧分解最终得红棕色 Fe₂O₃！要制无水 FeCl₃ 必须在 HCl 气流中加热蒸干。' }
+    ];
+
+    // ==================== 全局应用状态 ====================
+    let state = {
+      activeTab: 'diagram',
+      layoutMode: 'split',        // 'split' | 'fullscreen'
+      interactiveMode: 'explore', // 'explore' | 'build'
+      revealStage: 5,
+      // 建图模式状态：手动点亮的物质、手动连出的边、当前待组合的类别/价态、连线模式
+      builtNodes: new Set(['Fe']),
+      builtEdges: new Set(),
+      pendingCategory: null,
+      pendingValence: null,
+      connectMode: false,
+      connectSourceNode: null,
+      selectedNodeId: 'Fe2Plus',
+      selectedEdgeId: null,
+      selectedCalloutId: null,
+      edgeFilter: 'all',
+      maskMode: false,
+      revealedNodes: new Set(),
+      sepMethod: 'chemical',
+      redoxScenario: 0,
+      quizAnswers: {}
+    };
+
+    const STAGE_META = {
+      1: { name: '第 1 步：单质 (0 价)', desc: '先认识起点 0 价铁单质（只有还原性）→ 点击“下一步”或底部类别展开更多！' },
+      2: { name: '第 2 步：+ 氧化物', desc: '加入 FeO、Fe₃O₄、Fe₂O₃：看单质如何生成不同氧化物，以及炼铁高温还原！' },
+      3: { name: '第 3 步：+ 碱 (氢氧化物)', desc: '加入 Fe(OH)₂、Fe(OH)₃：重点观察隔氧分解、空气氧化变色与空气中灼烧！' },
+      4: { name: '第 4 步：+ 盐 (铁三角成型)', desc: '加入 Fe²⁺ 与 Fe³⁺：“铁三角”与横向酸碱盐通性全部打通！' },
+      5: { name: '第 5 步：全图 + 拓展与鉴别', desc: '补齐 +6 价高铁酸盐 FeO₄²⁻ 与右侧 Fe³⁺/Fe²⁺ 特征鉴别，形成完整知识网！' }
+    };
+
+    // ==================== 工具函数 ====================
+    let toastTimer = null;
+    function showToast(msg, icon = '💡') {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-text').textContent = msg;
+      document.getElementById('toast-icon').textContent = icon;
+      banner.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => banner.classList.add('hidden'), 3200);
+    }
+
+    function estimateTextWidth(str, fontSize = 10.5) {
+      let width = 0;
+      for (const ch of str) {
+        width += /[\u4e00-\u9fa5（）①②③]/.test(ch) ? fontSize * 1.02 : fontSize * 0.6;
+      }
+      return width;
+    }
+
+    // ==================== 顶部 Tab 切换 ====================
+    function switchMainTab(tabId) {
+      state.activeTab = tabId;
+      closeDrawer();
+      ['diagram', 'experiments', 'equations', 'colors', 'quiz'].forEach(id => {
+        const sec = document.getElementById(`section-${id}`);
+        const btn = document.getElementById(`tab-${id}`);
+        if (!sec || !btn) return;
+        if (id === tabId) {
+          sec.classList.remove('hidden');
+          btn.className = 'tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-white text-blue-700 shadow-sm';
+        } else {
+          sec.classList.add('hidden');
+          btn.className = 'tab-btn px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all text-slate-600 hover:text-slate-900';
+        }
+      });
+      if (tabId === 'experiments') {
+        setTimeout(() => {
+          initOrResizeSteam3D();
+        }, 60);
+      }
+    }
+
+    // ==================== 布局模式：分栏 vs 全屏抽屉 ====================
+    function setLayoutMode(mode) {
+      state.layoutMode = mode;
+      const splitBtn = document.getElementById('layout-split');
+      const fullBtn = document.getElementById('layout-fullscreen');
+      const canvasCol = document.getElementById('diagram-canvas-col');
+      const sideCol = document.getElementById('diagram-side-col');
+      const valueCards = document.getElementById('value-cards-row');
+      const mainContainer = document.getElementById('main-container');
+      const svgEl = document.getElementById('iron-svg');
+
+      if (mode === 'fullscreen') {
+        fullBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm';
+        splitBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+        canvasCol.className = 'xl:col-span-12 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all';
+        sideCol.classList.add('hidden');
+        valueCards.classList.add('hidden');
+        mainContainer.classList.remove('max-w-[1440px]');
+        mainContainer.classList.add('max-w-none');
+        svgEl.style.maxHeight = 'calc(100vh - 215px)';
+        showToast('已切换为全屏图谱！点击任意物质或箭头将在右侧呼出知识面板。', '🖥️');
+      } else {
+        splitBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm';
+        fullBtn.className = 'px-2.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+        canvasCol.className = 'xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all';
+        sideCol.classList.remove('hidden');
+        valueCards.classList.remove('hidden');
+        mainContainer.classList.remove('max-w-none');
+        mainContainer.classList.add('max-w-[1440px]');
+        svgEl.style.maxHeight = '';
+        closeDrawer();
+      }
+    }
+
+    function openDrawer() {
+      if (state.layoutMode !== 'fullscreen') return;
+      document.getElementById('drawer-backdrop').classList.remove('hidden');
+      document.getElementById('detail-drawer').classList.remove('translate-x-full');
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawer-backdrop').classList.add('hidden');
+      document.getElementById('detail-drawer').classList.add('translate-x-full');
+    }
+
+    // ==================== 互动建图模式 vs 递进全图模式 ====================
+    function setInteractiveMode(mode) {
+      state.interactiveMode = mode;
+      const expBtn = document.getElementById('mode-explore');
+      const bldBtn = document.getElementById('mode-build');
+      const expStep = document.getElementById('explore-stepper');
+      const bldCtrl = document.getElementById('build-controls');
+
+      if (mode === 'build') {
+        bldBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow-sm';
+        expBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition text-indigo-700 hover:bg-indigo-100';
+        expStep.classList.add('hidden');
+        bldCtrl.classList.remove('hidden');
+        state.pendingCategory = null;
+        state.pendingValence = null;
+        state.connectMode = true;
+        state.connectSourceNode = null;
+        const cBtn = document.getElementById('btn-connect-mode');
+        if (cBtn) {
+          cBtn.textContent = '🔗 两两点击连线：开（请点起点物质）';
+          cBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-rose-600 text-white border-rose-600 shadow-sm';
+        }
+        document.getElementById('stage-banner-badge').textContent = '✨ 坐标点选建图模式';
+        document.getElementById('stage-pedagogy-note').innerHTML =
+          '<strong>✨ 建图玩法：</strong><span class="text-blue-800">① 点底部<strong>类别</strong>可展开整列，或先点<strong>类别</strong>再点左侧<strong>价态</strong>精准召唤（如：氧化物 + +2 → FeO，+3 → Fe₂O₃）；② <strong>两两连线已自动开启</strong>，依次点击两种物质（如 Fe → Fe₂O₃ 或 Fe → Fe₃O₄）直接呈现转化箭头与方程式！</span>';
+        showToast('已进入建图模式（两两连线已自动开启）！先点类别/价态召唤物质，再两两点击连线。', '✨');
+      } else {
+        expBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow-sm';
+        bldBtn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold transition text-indigo-700 hover:bg-indigo-100';
+        expStep.classList.remove('hidden');
+        bldCtrl.classList.add('hidden');
+        state.connectMode = false;
+        state.connectSourceNode = null;
+        state.pendingCategory = null;
+        state.pendingValence = null;
+        updateStageUI();
+      }
+      updateAxisHighlights();
+      renderSVGDiagram();
+      renderQuickNodePills();
+    }
+
+    function toggleConnectMode() {
+      state.connectMode = !state.connectMode;
+      state.connectSourceNode = null;
+      const btn = document.getElementById('btn-connect-mode');
+      if (state.connectMode) {
+        btn.textContent = '🔗 两两点击连线：开（请点起点物质）';
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-rose-600 text-white border-rose-600 shadow-sm';
+        showToast('连线模式已开启！请先点击【起点物质】（如 Fe），再点击【终点物质】（如 Fe₃O₄）即可画出转化箭头！', '🔗');
+      } else {
+        btn.textContent = '🔗 两两点击连线：关';
+        btn.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border transition bg-white text-rose-700 border-rose-300 hover:bg-rose-50';
+      }
+      renderSVGDiagram();
+    }
+
+    function clearBuildCanvas() {
+      state.builtNodes = new Set();
+      state.builtEdges = new Set();
+      state.pendingCategory = null;
+      state.pendingValence = null;
+      state.connectSourceNode = null;
+      updateAxisHighlights();
+      renderSVGDiagram();
+      renderQuickNodePills();
+      showToast('画布已清空！点击下方类别或左侧价态开始你的课堂板书吧。', '🧹');
+    }
+
+    function revealAllBuild() {
+      Object.keys(SUBSTANCES).forEach(k => state.builtNodes.add(k));
+      EDGES.forEach(e => state.builtEdges.add(e.id));
+      state.pendingCategory = null;
+      state.pendingValence = null;
+      updateAxisHighlights();
+      renderSVGDiagram();
+      renderQuickNodePills();
+      showToast('已一键展示全部物质与转化连线！', '✨');
+    }
+
+    // 点击 X 轴类别（单质/氧化物/碱/盐）
+    function handleCategoryClick(catKey) {
+      if (state.interactiveMode !== 'build') {
+        const catToStage = { '单质': 1, '氧化物': 2, '碱': 3, '盐': 4 };
+        setRevealStage(catToStage[catKey] || 5);
+        showToast(`已切换至【${catKey}】阶段！如需自由点选单个物质与连线，可点击上方“✨ 坐标点选建图模式”。`, '🗺️');
+        return;
+      }
+
+      // 建图模式：如果之前已经选了价态，直接定位交点！
+      if (state.pendingValence) {
+        const match = Object.values(SUBSTANCES).find(n => n.catKey === catKey && n.valKey === state.pendingValence);
+        if (match) {
+          state.builtNodes.add(match.id);
+          state.pendingCategory = null;
+          state.pendingValence = null;
+          selectNode(match.id);
+          showToast(`坐标 (${catKey}, ${match.valKey}) → 成功召唤【${match.formula} · ${match.name}】！`, '🎯');
+        } else {
+          showToast(`铁元素在 (${catKey}, ${state.pendingValence}) 坐标下没有常见代表物质，请重新组合！`, '🤔');
+          state.pendingCategory = catKey;
+          state.pendingValence = null;
+        }
+      } else if (state.pendingCategory === catKey) {
+        // 再次点击同一类别：直接展开该类别全部物质！
+        const matches = Object.values(SUBSTANCES).filter(n => n.catKey === catKey);
+        matches.forEach(n => state.builtNodes.add(n.id));
+        state.pendingCategory = null;
+        if (matches[0]) selectNode(matches[0].id);
+        showToast(`已展开【${catKey}】整列全部物质！`, '✨');
+      } else {
+        // 首次点击类别：若只有一种物质（如单质 Fe），直接出现；否则高亮等待选择价态（或再点一次全展开）
+        const matches = Object.values(SUBSTANCES).filter(n => n.catKey === catKey);
+        if (matches.length === 1) {
+          state.builtNodes.add(matches[0].id);
+          state.pendingCategory = null;
+          selectNode(matches[0].id);
+          showToast(`已呈现【${matches[0].formula} · ${matches[0].name}】！`, '✨');
+        } else {
+          state.pendingCategory = catKey;
+          showToast(`已选中【${catKey}】！请点击左侧价态（如 +2 / +3）精准定位，或再点一次“${catKey}”展开整列。`, '👆');
+        }
+      }
+      updateAxisHighlights();
+      renderSVGDiagram();
+      renderQuickNodePills();
+    }
+
+    // 点击 Y 轴价态（0 / +2 / +8/3 / +3 / +6）
+    function handleValenceClick(valKey) {
+      if (state.interactiveMode !== 'build') {
+        setInteractiveMode('build');
+      }
+      if (state.pendingCategory) {
+        const match = Object.values(SUBSTANCES).find(n => n.catKey === state.pendingCategory && n.valKey === valKey);
+        if (match) {
+          state.builtNodes.add(match.id);
+          state.pendingValence = null;
+          // 保留 pendingCategory 以便老师连续点 +2 出 FeO、再点 +3 出 Fe2O3！
+          selectNode(match.id);
+          showToast(`(${state.pendingCategory} + ${valKey}) → 出现【${match.formula} · ${match.name}】！（继续点其他价态可召唤同列物质）`, '🎯');
+        } else {
+          showToast(`【${state.pendingCategory}】在 ${valKey} 价下没有常见代表物质，试试其他价态！`, '🤔');
+        }
+      } else {
+        state.pendingValence = valKey;
+        showToast(`已选中【${valKey} 价】！请点击底部类别（单质/氧化物/碱/盐）精准召唤物质。`, '👆');
+      }
+      updateAxisHighlights();
+      renderSVGDiagram();
+      renderQuickNodePills();
+    }
+
+    function updateAxisHighlights() {
+      const cats = [
+        { id: 'cat-1', key: '单质', stage: 1 },
+        { id: 'cat-2', key: '氧化物', stage: 2 },
+        { id: 'cat-3', key: '碱', stage: 3 },
+        { id: 'cat-4', key: '盐', stage: 4 }
+      ];
+      cats.forEach(c => {
+        const g = document.getElementById(c.id);
+        if (!g) return;
+        const rect = g.querySelector('rect');
+        const text = g.querySelector('text');
+        if (state.interactiveMode === 'build') {
+          const isPending = state.pendingCategory === c.key;
+          rect.setAttribute('fill', isPending ? '#2563eb' : '#e2e8f0');
+          rect.setAttribute('stroke', isPending ? '#1d4ed8' : '#cbd5e1');
+          text.setAttribute('fill', isPending ? '#ffffff' : '#1e293b');
+          g.setAttribute('opacity', '1');
+        } else {
+          if (c.stage <= state.revealStage) {
+            rect.setAttribute('fill', c.stage === state.revealStage ? '#dbeafe' : '#e2e8f0');
+            rect.setAttribute('stroke', c.stage === state.revealStage ? '#60a5fa' : '#cbd5e1');
+            text.setAttribute('fill', c.stage === state.revealStage ? '#1d4ed8' : '#1e293b');
+            g.setAttribute('opacity', '1');
+          } else {
+            rect.setAttribute('fill', '#f1f5f9');
+            rect.setAttribute('stroke', '#e2e8f0');
+            text.setAttribute('fill', '#94a3b8');
+            g.setAttribute('opacity', '0.55');
+          }
+        }
+      });
+
+      ['+6', '+3', '+8/3', '+2', '0'].forEach(v => {
+        const g = document.getElementById(`val-${v}`);
+        if (!g) return;
+        const rect = g.querySelector('rect');
+        rect.setAttribute('stroke-width', state.pendingValence === v ? '2.8' : '1.2');
+      });
+    }
+
+    // ==================== 递进演示控制 ====================
+    function setRevealStage(stageNum) {
+      state.revealStage = Math.max(1, Math.min(5, stageNum));
+      updateStageUI();
+      renderSVGDiagram();
+      renderQuickNodePills();
+    }
+
+    function stepReveal(delta) {
+      const next = state.revealStage + delta;
+      if (next < 1 || next > 5) return;
+      setRevealStage(next);
+    }
+
+    function updateStageUI() {
+      for (let i = 1; i <= 5; i++) {
+        const btn = document.getElementById(`stage-${i}`);
+        if (!btn) continue;
+        if (i === state.revealStage) {
+          btn.className = 'stage-btn px-2 py-1 rounded-lg text-xs font-bold transition bg-indigo-600 text-white shadow-sm';
+        } else if (i < state.revealStage) {
+          btn.className = 'stage-btn px-2 py-1 rounded-lg text-xs font-semibold transition bg-indigo-50 text-indigo-700 hover:bg-indigo-100';
+        } else {
+          btn.className = 'stage-btn px-2 py-1 rounded-lg text-xs font-medium transition bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-700';
+        }
+      }
+      updateAxisHighlights();
+      const meta = STAGE_META[state.revealStage];
+      document.getElementById('stage-banner-badge').textContent = meta.name;
+      document.getElementById('stage-pedagogy-note').innerHTML = `<strong>📌 递进引导：</strong><span class="text-blue-800">${meta.desc}</span>`;
+    }
+
+    function isNodeVisible(node) {
+      return state.interactiveMode === 'build'
+        ? state.builtNodes.has(node.id)
+        : node.stage <= state.revealStage;
+    }
+
+    function isEdgeVisible(edge) {
+      const src = SUBSTANCES[edge.from];
+      const dst = SUBSTANCES[edge.to];
+      if (!src || !dst) return false;
+      if (state.interactiveMode === 'build') {
+        return state.builtNodes.has(edge.from) && state.builtNodes.has(edge.to) && state.builtEdges.has(edge.id);
+      }
+      return src.stage <= state.revealStage && dst.stage <= state.revealStage;
+    }
+
+    // ==================== SVG 渲染：建图空位槽、转化路径、鉴别分支与物质节点 ====================
+    function renderSVGDiagram() {
+      const ghostLayer = document.getElementById('svg-ghost-layer');
+      const edgesLayer = document.getElementById('svg-edges-layer');
+      const calloutsLayer = document.getElementById('svg-callouts-layer');
+      const nodesLayer = document.getElementById('svg-nodes-layer');
+      ghostLayer.innerHTML = '';
+      edgesLayer.innerHTML = '';
+      calloutsLayer.innerHTML = '';
+      nodesLayer.innerHTML = '';
+
+      // 0. 建图模式下渲染未点亮的虚线占位槽（方便直接点击坐标交点召唤物质）
+      if (state.interactiveMode === 'build') {
+        Object.values(SUBSTANCES).forEach(node => {
+          if (state.builtNodes.has(node.id)) return;
+          const highlightSlot = (state.pendingCategory && node.catKey === state.pendingCategory) || (state.pendingValence && node.valKey === state.pendingValence);
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.setAttribute('class', 'ghost-slot');
+          g.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+          g.setAttribute('opacity', highlightSlot ? '0.92' : '0.42');
+
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', -node.w / 2);
+          rect.setAttribute('y', -node.h / 2);
+          rect.setAttribute('width', node.w);
+          rect.setAttribute('height', node.h);
+          rect.setAttribute('rx', 12);
+          rect.setAttribute('fill', highlightSlot ? '#eff6ff' : '#ffffff');
+          rect.setAttribute('stroke', highlightSlot ? '#2563eb' : '#cbd5e1');
+          rect.setAttribute('stroke-width', highlightSlot ? '2' : '1.4');
+          rect.setAttribute('stroke-dasharray', '5 4');
+          g.appendChild(rect);
+
+          const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          txt.setAttribute('x', 0);
+          txt.setAttribute('y', 4);
+          txt.setAttribute('text-anchor', 'middle');
+          txt.setAttribute('font-size', '11');
+          txt.setAttribute('font-weight', '600');
+          txt.setAttribute('fill', highlightSlot ? '#1d4ed8' : '#94a3b8');
+          txt.textContent = `+ ${node.valKey} · ${node.catKey}`;
+          g.appendChild(txt);
+
+          g.addEventListener('click', (e) => {
+            e.stopPropagation();
+            state.builtNodes.add(node.id);
+            selectNode(node.id);
+            showToast(`已召唤【${node.formula} · ${node.name}】！`, '✨');
+          });
+          ghostLayer.appendChild(g);
+        });
+      }
+
+      // 1. 渲染可见转化路径
+      EDGES.forEach(edge => {
+        if (!isEdgeVisible(edge)) return;
+        const srcNode = SUBSTANCES[edge.from];
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'chem-edge-group');
+        g.setAttribute('data-edge-id', edge.id);
+
+        let isDimmed = false;
+        if (state.edgeFilter === 'triangle' && edge.type !== 'triangle') isDimmed = true;
+        if (state.edgeFilter === 'redox' && !edge.isRedox) isDimmed = true;
+        if (state.edgeFilter === 'nonredox' && edge.isRedox) isDimmed = true;
+        if (state.edgeFilter === 'identify') isDimmed = true;
+
+        const isConnectedToSelectedNode =
+          state.selectedNodeId && (edge.from === state.selectedNodeId || edge.to === state.selectedNodeId);
+        const isActive = state.selectedEdgeId === edge.id;
+
+        if (isDimmed) g.classList.add('dimmed');
+        if (isActive) g.classList.add('active');
+
+        const baseColor = srcNode.themeColor;
+        const markerEnd = `url(#arrow-${edge.from})`;
+
+        const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        hitPath.setAttribute('d', edge.path);
+        hitPath.setAttribute('fill', 'none');
+        hitPath.setAttribute('stroke', 'transparent');
+        hitPath.setAttribute('stroke-width', '16');
+        g.appendChild(hitPath);
+
+        const visPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        visPath.setAttribute('class', 'edge-visible');
+        visPath.setAttribute('d', edge.path);
+        visPath.setAttribute('fill', 'none');
+        visPath.setAttribute('stroke', baseColor);
+        visPath.setAttribute('stroke-width', isActive ? '3.8' : (isConnectedToSelectedNode ? '2.8' : '2.1'));
+        visPath.setAttribute('stroke-linejoin', 'round');
+        visPath.setAttribute('stroke-linecap', 'round');
+        const dimmedByNode = state.selectedNodeId && !isConnectedToSelectedNode && !state.selectedEdgeId && !state.selectedCalloutId && state.edgeFilter === 'all' && state.interactiveMode !== 'build';
+        visPath.setAttribute('opacity', dimmedByNode ? '0.35' : '0.96');
+        if (edge.dashed) visPath.setAttribute('stroke-dasharray', '6 4');
+        visPath.setAttribute('marker-end', markerEnd);
+        g.appendChild(visPath);
+
+        const labelGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        if (edge.labelStyle === 'plain') {
+          const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          txt.setAttribute('x', edge.labelPos.x);
+          txt.setAttribute('y', edge.labelPos.y);
+          txt.setAttribute('text-anchor', 'middle');
+          txt.setAttribute('font-size', '11.5');
+          txt.setAttribute('font-weight', '700');
+          txt.setAttribute('fill', baseColor);
+          txt.textContent = edge.label;
+          labelGroup.appendChild(txt);
+        } else {
+          const pillW = Math.max(44, estimateTextWidth(edge.label, 10.5) + 16);
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', edge.labelPos.x - pillW / 2);
+          rect.setAttribute('y', edge.labelPos.y - 10);
+          rect.setAttribute('width', pillW);
+          rect.setAttribute('height', 20);
+          rect.setAttribute('rx', 10);
+          rect.setAttribute('fill', isActive ? srcNode.themeBg : '#ffffff');
+          rect.setAttribute('stroke', baseColor);
+          rect.setAttribute('stroke-width', isActive ? '2.0' : '1.15');
+          rect.setAttribute('opacity', dimmedByNode ? '0.62' : '0.98');
+
+          const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          txt.setAttribute('x', edge.labelPos.x);
+          txt.setAttribute('y', edge.labelPos.y + 3.8);
+          txt.setAttribute('text-anchor', 'middle');
+          txt.setAttribute('font-size', '10.5');
+          txt.setAttribute('font-weight', '600');
+          txt.setAttribute('fill', baseColor);
+          txt.textContent = edge.label;
+
+          labelGroup.appendChild(rect);
+          labelGroup.appendChild(txt);
+        }
+        g.appendChild(labelGroup);
+
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectEdge(edge.id);
+        });
+        edgesLayer.appendChild(g);
+      });
+
+      // 2. 渲染右侧特征鉴别分支
+      Object.values(IDENTIFY_CALLOUTS).forEach(item => {
+        const showCallout = state.interactiveMode === 'build'
+          ? state.builtNodes.has(item.targetNode)
+          : item.stage <= state.revealStage;
+        if (!showCallout) return;
+
+        const cNode = SUBSTANCES[item.targetNode];
+        const cColor = cNode ? cNode.themeColor : '#334155';
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const isDimmed = state.edgeFilter !== 'all' && state.edgeFilter !== 'identify';
+        const isActive = state.selectedCalloutId === item.id;
+        g.setAttribute('class', `callout-group ${isDimmed ? 'dimmed' : ''}`);
+
+        const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        arrow.setAttribute('d', item.arrowPath);
+        arrow.setAttribute('fill', 'none');
+        arrow.setAttribute('stroke', cColor);
+        arrow.setAttribute('stroke-width', isActive ? '3' : '2');
+        arrow.setAttribute('stroke-dasharray', '4 3');
+        arrow.setAttribute('marker-end', `url(#arrow-${item.targetNode})`);
+        g.appendChild(arrow);
+
+        const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        box.setAttribute('x', item.box.x);
+        box.setAttribute('y', item.box.y);
+        box.setAttribute('width', item.box.w);
+        box.setAttribute('height', item.box.h);
+        box.setAttribute('rx', 12);
+        box.setAttribute('fill', cNode ? cNode.themeBg : '#ffffff');
+        box.setAttribute('stroke', cColor);
+        box.setAttribute('stroke-width', isActive ? '2.4' : '1.4');
+        box.setAttribute('filter', 'url(#card-shadow)');
+        g.appendChild(box);
+
+        const tTitle = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        tTitle.setAttribute('x', item.box.x + 10);
+        tTitle.setAttribute('y', item.box.y + 18);
+        tTitle.setAttribute('font-size', '11.5');
+        tTitle.setAttribute('font-weight', '700');
+        tTitle.setAttribute('fill', item.titleColor);
+        tTitle.textContent = item.badgeTitle;
+        g.appendChild(tTitle);
+
+        [item.line1, item.line2, item.line3].filter(Boolean).forEach((line, idx) => {
+          const tLine = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          tLine.setAttribute('x', item.box.x + 10);
+          tLine.setAttribute('y', item.box.y + 36 + idx * 16);
+          tLine.setAttribute('font-size', '10.2');
+          tLine.setAttribute('font-weight', '500');
+          tLine.setAttribute('fill', '#334155');
+          tLine.textContent = line;
+          g.appendChild(tLine);
+        });
+
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectCallout(item.id);
+        });
+        calloutsLayer.appendChild(g);
+      });
+
+      // 3. 渲染可见物质节点
+      Object.values(SUBSTANCES).forEach(node => {
+        if (!isNodeVisible(node)) return;
+
+        const wrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        wrapper.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const isSelectedNode = state.selectedNodeId === node.id;
+        const isLinkSource = state.connectMode && state.connectSourceNode === node.id;
+        g.setAttribute('class', `chem-node ${isSelectedNode ? 'active' : ''} ${isLinkSource ? 'link-source' : ''}`);
+
+        const isMasked = state.maskMode && !state.revealedNodes.has(node.id);
+        const cardW = node.w;
+        const cardH = node.h;
+
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        rect.setAttribute('x', -cardW / 2);
+        rect.setAttribute('y', -cardH / 2);
+        rect.setAttribute('width', cardW);
+        rect.setAttribute('height', cardH);
+        rect.setAttribute('rx', 12);
+        rect.setAttribute('fill', isMasked ? '#fffbeb' : node.themeBg);
+        rect.setAttribute('stroke', isLinkSource ? '#e11d48' : (isMasked ? '#f59e0b' : node.themeColor));
+        rect.setAttribute('stroke-width', (isSelectedNode || isLinkSource) ? '3.4' : '1.8');
+        rect.setAttribute('filter', 'url(#card-shadow)');
+        g.appendChild(rect);
+
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', -cardW / 2 + 15);
+        dot.setAttribute('cy', 0);
+        dot.setAttribute('r', 6.5);
+        dot.setAttribute('fill', isMasked ? '#fde68a' : node.themeColor);
+        dot.setAttribute('stroke', isMasked ? '#d97706' : '#ffffff');
+        dot.setAttribute('stroke-width', '1.5');
+        g.appendChild(dot);
+
+        const formulaText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        formulaText.setAttribute('x', 8);
+        formulaText.setAttribute('y', -3);
+        formulaText.setAttribute('text-anchor', 'middle');
+        formulaText.setAttribute('font-size', isMasked ? '12.5' : (node.formula.length > 8 ? '11.5' : '14'));
+        formulaText.setAttribute('font-weight', '700');
+        formulaText.setAttribute('fill', isMasked ? '#b45309' : node.themeColor);
+        formulaText.textContent = isMasked ? '？点击揭晓' : node.formula;
+        g.appendChild(formulaText);
+
+        const subText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        subText.setAttribute('x', 8);
+        subText.setAttribute('y', 14);
+        subText.setAttribute('text-anchor', 'middle');
+        subText.setAttribute('font-size', '10');
+        subText.setAttribute('fill', isMasked ? '#d97706' : '#64748b');
+        subText.textContent = isLinkSource ? '已选起点 · 点终点' : (isMasked ? `${node.valence}·${node.category}` : node.name);
+        g.appendChild(subText);
+
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSubstanceNodeClick(node.id);
+        });
+
+        wrapper.appendChild(g);
+        nodesLayer.appendChild(wrapper);
+      });
+    }
+
+    // 处理节点点击（建图连线模式下支持“点起点 → 点终点 → 自动出连线！”）
+    function onSubstanceNodeClick(nodeId) {
+      if (state.interactiveMode === 'build' && state.connectMode) {
+        if (!state.connectSourceNode) {
+          state.connectSourceNode = nodeId;
+          document.getElementById('btn-connect-mode').textContent = `🔗 起点：${SUBSTANCES[nodeId].formula}（请点终点）`;
+          renderSVGDiagram();
+          showToast(`已选定起点【${SUBSTANCES[nodeId].formula}】，现在点击另一个物质即可显示转化连线！`, '🔗');
+          return;
+        }
+        if (state.connectSourceNode === nodeId) {
+          state.connectSourceNode = null;
+          document.getElementById('btn-connect-mode').textContent = '🔗 两两点击连线：开（请点起点物质）';
+          renderSVGDiagram();
+          return;
+        }
+        // 查找起点到终点（或双向）的转化边
+        const fromId = state.connectSourceNode;
+        const toId = nodeId;
+        const matchedEdge = EDGES.find(e => e.from === fromId && e.to === toId) || EDGES.find(e => e.from === toId && e.to === fromId);
+        state.connectSourceNode = null;
+        document.getElementById('btn-connect-mode').textContent = '🔗 两两点击连线：开（请点起点物质）';
+
+        if (matchedEdge) {
+          state.builtEdges.add(matchedEdge.id);
+          selectEdge(matchedEdge.id);
+          showToast(`已成功连接【${SUBSTANCES[matchedEdge.from].formula} → ${SUBSTANCES[matchedEdge.to].formula}】！`, '⚡');
+        } else {
+          renderSVGDiagram();
+          showToast(`【${SUBSTANCES[fromId].formula}】与【${SUBSTANCES[toId].formula}】之间没有直接一步核心转化，可借助中间物质分步转化！`, '🤔');
+        }
+        return;
+      }
+      selectNode(nodeId);
+    }
+
+    function selectNode(nodeId) {
+      const node = SUBSTANCES[nodeId];
+      if (state.interactiveMode === 'build') {
+        state.builtNodes.add(nodeId);
+      } else if (node && node.stage > state.revealStage) {
+        state.revealStage = node.stage;
+        updateStageUI();
+      }
+      state.selectedNodeId = nodeId;
+      state.selectedEdgeId = null;
+      state.selectedCalloutId = null;
+      if (state.maskMode) state.revealedNodes.add(nodeId);
+      renderSVGDiagram();
+      renderDetailPanel();
+      renderQuickNodePills();
+      openDrawer();
+    }
+
+    function selectEdge(edgeId) {
+      state.selectedEdgeId = edgeId;
+      state.selectedNodeId = null;
+      state.selectedCalloutId = null;
+      renderSVGDiagram();
+      renderDetailPanel();
+      renderQuickNodePills();
+      openDrawer();
+    }
+
+    function selectCallout(calloutId) {
+      state.selectedCalloutId = calloutId;
+      state.selectedNodeId = null;
+      state.selectedEdgeId = null;
+      renderSVGDiagram();
+      renderDetailPanel();
+      renderQuickNodePills();
+      openDrawer();
+    }
+
+    function setEdgeFilter(filterType) {
+      state.edgeFilter = filterType;
+      if (state.interactiveMode === 'explore' && filterType === 'identify' && state.revealStage < 5) {
+        state.revealStage = 5;
+        updateStageUI();
+      }
+      ['all', 'triangle', 'redox', 'nonredox', 'identify'].forEach(f => {
+        const btn = document.getElementById(`filter-${f}`);
+        if (!btn) return;
+        btn.className = f === filterType
+          ? 'filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-blue-600 text-white shadow-sm transition'
+          : 'filter-pill px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+      });
+      renderSVGDiagram();
+    }
+
+    function toggleMaskMode() {
+      const checked = document.getElementById('quiz-mask-toggle').checked;
+      state.maskMode = checked;
+      state.revealedNodes.clear();
+      showToast(checked ? '已开启遮挡自测模式！根据坐标回忆化学式，点击卡片揭晓。' : '已恢复完整图谱显示。', checked ? '🙈' : '👀');
+      renderSVGDiagram();
+    }
+
+    function resetDiagramSelection() {
+      state.edgeFilter = 'all';
+      state.interactiveMode = 'explore';
+      state.revealStage = 5;
+      state.connectMode = false;
+      state.connectSourceNode = null;
+      state.pendingCategory = null;
+      state.pendingValence = null;
+      state.selectedNodeId = 'Fe2Plus';
+      state.selectedEdgeId = null;
+      state.selectedCalloutId = null;
+      state.maskMode = false;
+      state.revealedNodes.clear();
+      document.getElementById('quiz-mask-toggle').checked = false;
+      setInteractiveMode('explore');
+      setEdgeFilter('all');
+      renderDetailPanel();
+      closeDrawer();
+      showToast('已重置为完整默认视图', '🔄');
+    }
+
+    // ==================== 详情卡片渲染 ====================
+    function buildDetailHTML() {
+      if (state.selectedCalloutId) {
+        const item = IDENTIFY_CALLOUTS[state.selectedCalloutId];
+        if (!item) return '';
+        return `
+          <div class="space-y-4 fade-in-up">
+            <div>
+              <span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold border bg-emerald-50 text-emerald-800 border-emerald-200 mb-2">🔍 特征离子鉴别专题</span>
+              <h2 class="text-lg font-bold text-slate-900">${item.title}</h2>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-slate-500 uppercase mb-2">核心检验方程式</div>
+              <div class="space-y-2">${item.equations.map(eq => `<div class="p-2.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs leading-relaxed break-words">${formatEquationHTML(eq)}</div>`).join('')}</div>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-slate-500 uppercase mb-1.5">方法详解与避坑</div>
+              <ul class="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc pl-4">${item.details.map(d => `<li>${d}</li>`).join('')}</ul>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 leading-relaxed"><strong>💡 价类二维图视角：</strong>${item.tip}</div>
+          </div>
+          <div class="pt-4 mt-4 border-t border-slate-100 flex items-center gap-2">
+            <button onclick="selectNode('${item.targetNode}')" class="flex-1 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 transition">返回查看 ${SUBSTANCES[item.targetNode].formula}</button>
+            <button onclick="switchMainTab('colors')" class="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">颜色与检验对比 →</button>
+          </div>
+        `;
+      }
+
+      if (state.selectedEdgeId) {
+        const edge = EDGES.find(e => e.id === state.selectedEdgeId);
+        if (!edge) return '';
+        const srcNode = SUBSTANCES[edge.from];
+        const badgeClass = edge.type === 'triangle' ? 'bg-amber-100 text-amber-800 border-amber-200' : (edge.isRedox ? 'bg-rose-100 text-rose-800 border-rose-200' : 'bg-sky-100 text-sky-800 border-sky-200');
+        const badgeText = edge.type === 'triangle' ? '🔺 铁三角核心 · 氧化还原' : (edge.isRedox ? '↕️ 纵向/跨价态 · 氧化还原' : '↔️ 横向同价态 · 类别通性');
+
+        return `
+          <div class="space-y-4 fade-in-up">
+            <div>
+              <span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${badgeClass} mb-2">${badgeText}</span>
+              <h2 class="text-lg font-bold" style="color:${srcNode ? srcNode.themeColor : '#0f172a'}">${edge.title}</h2>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm">
+              <div class="text-xs font-bold text-slate-500 uppercase mb-1">常用试剂 / 反应条件</div>
+              <div class="font-medium text-slate-800">${edge.reagents}</div>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-slate-500 uppercase mb-2">规范化学 / 离子方程式</div>
+              <div class="space-y-2">${edge.equations.map(eq => `<div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 font-mono text-xs sm:text-sm text-indigo-950 leading-loose break-words">${formatEquationHTML(eq)}</div>`).join('')}</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs sm:text-sm text-amber-900 leading-relaxed"><strong>💡 考点解析：</strong>${edge.notes}</div>
+          </div>
+          <div class="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button onclick="selectNode('${edge.from}')" class="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition">起点：${SUBSTANCES[edge.from].formula}</button>
+            <button onclick="selectNode('${edge.to}')" class="flex-1 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-xs font-semibold text-blue-700 transition">终点：${SUBSTANCES[edge.to].formula}</button>
+          </div>
+        `;
+      }
+
+      const node = SUBSTANCES[state.selectedNodeId || 'Fe2Plus'];
+      const relatedEdges = EDGES.filter(e => (e.from === node.id || e.to === node.id) && isEdgeVisible(e));
+
+      return `
+        <div class="space-y-4 fade-in-up">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-bold text-white" style="background:${node.themeColor}">${node.valence}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">${node.category}</span>
+              </div>
+              <h2 class="text-xl font-bold" style="color:${node.themeColor}">${node.formula} <span class="text-base font-medium text-slate-500">· ${node.name}</span></h2>
+              <p class="text-xs text-slate-500 mt-0.5">${node.alias}</p>
+            </div>
+            <div class="w-11 h-11 rounded-2xl border-2 shrink-0 shadow-inner" style="background:${node.swatchColor}; border-color:${node.swatchBorder};" title="${node.colorDesc}"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-400 font-semibold mb-0.5">颜色与状态</div><div class="font-semibold text-slate-800">${node.colorDesc}</div></div>
+            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100"><div class="text-slate-400 font-semibold mb-0.5">二维坐标定位</div><div class="font-semibold text-slate-800">${node.nature}</div></div>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">${node.summary}</p>
+          <div>
+            <div class="text-xs font-bold text-slate-500 uppercase mb-1.5">关键化学性质</div>
+            <ul class="space-y-1.5 text-xs sm:text-sm text-slate-700 list-disc pl-4">${node.properties.map(p => `<li>${p}</li>`).join('')}</ul>
+          </div>
+          <div>
+            <div class="text-xs font-bold text-slate-500 uppercase mb-1.5">典型规范方程式</div>
+            <div class="space-y-1.5">${node.equations.map(eq => `<div class="px-3 py-2.5 rounded-xl bg-slate-900 text-slate-100 font-mono text-xs leading-loose break-words">${formatEquationHTML(eq)}</div>`).join('')}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed"><strong>🎯 思维提炼：</strong>${node.examTips}</div>
+        </div>
+        <div class="pt-3.5 mt-4 border-t border-slate-100">
+          <div class="text-xs font-bold text-slate-500 mb-2">关联转化路径（点击查看方程式）：</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${relatedEdges.length ? relatedEdges.map(e => `<button onclick="selectEdge('${e.id}')" class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 hover:bg-blue-100 hover:text-blue-800 text-slate-700 transition">${e.from === node.id ? '→ ' + SUBSTANCES[e.to].formula : SUBSTANCES[e.from].formula + ' →'}</button>`).join('') : '<span class="text-xs text-slate-400">展开或连线更多物质后即可查看关联转化</span>'}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDetailPanel() {
+      const html = buildDetailHTML();
+      document.getElementById('detail-panel').innerHTML = html;
+      document.getElementById('drawer-content').innerHTML = html;
+    }
+
+    function renderQuickNodePills() {
+      const container = document.getElementById('quick-node-pills');
+      container.innerHTML = Object.values(SUBSTANCES).map(node => {
+        const active = state.selectedNodeId === node.id;
+        const visible = isNodeVisible(node);
+        return `
+          <button onclick="selectNode('${node.id}')" style="${
+            active
+              ? `background:${node.themeColor}; color:#ffffff; border-color:${node.themeColor};`
+              : `background:${node.themeBg}; color:${node.themeColor}; border-color:${node.themeColor}55;`
+          }" class="px-2.5 py-1 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 shadow-sm hover:opacity-90 ${visible ? '' : 'opacity-45'}">
+            <span class="w-2.5 h-2.5 rounded-full border border-white/80" style="background:${active ? '#ffffff' : node.themeColor}"></span>
+            ${node.formula}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // ==================== 3D Three.js 铁粉与水蒸气高温反应实验 ====================
+    let steam3D = {
+      inited: false,
+      fullscreen: false,
+      scene: null, camera: null, renderer: null,
+      cottonHeating: false,
+      heating: false,
+      cottonFlameOuter: null, cottonFlameInner: null, cottonLight: null,
+      flameMesh: null, flameInner: null, flameLight: null,
+      ironMesh: null,
+      bubbles: [], surfaceBubbles: [], steamParticles: [],
+      soapBuildup: 0,
+      matchGroup: null, flashMesh: null, flashTimer: 0,
+      controlMode: 'rotate',
+      orbit: { theta: 0.22, phi: 1.32, radius: 11.4, targetX: 0.15, targetY: -0.25, targetZ: 0, dragging: false, dragMode: 'rotate', lastX: 0, lastY: 0 },
+      animId: null
+    };
+
+    function initOrResizeSteam3D() {
+      const container = document.getElementById('three-steam-container');
+      if (!container || typeof THREE === 'undefined') return;
+      const w = container.clientWidth || 640;
+      const h = container.clientHeight || 340;
+
+      if (steam3D.inited) {
+        steam3D.camera.aspect = w / h;
+        steam3D.camera.updateProjectionMatrix();
+        steam3D.renderer.setSize(w, h);
+        return;
+      }
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f172a);
+      const camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 100);
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      // 灯光系统
+      scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+      dirLight.position.set(5, 10, 8);
+      scene.add(dirLight);
+      const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+      rimLight.position.set(-6, 4, -5);
+      scene.add(rimLight);
+
+      const cottonLight = new THREE.PointLight(0xff9933, 0, 6);
+      cottonLight.position.set(-2.95, -0.35, 0.2);
+      scene.add(cottonLight);
+      steam3D.cottonLight = cottonLight;
+
+      const flameLight = new THREE.PointLight(0xff6600, 0, 8);
+      flameLight.position.set(-0.95, -0.25, 0.2);
+      scene.add(flameLight);
+      steam3D.flameLight = flameLight;
+
+      // 实验台面
+      const bench = new THREE.Mesh(
+        new THREE.BoxGeometry(13.5, 0.36, 5.6),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 })
+      );
+      bench.position.set(0.2, -2.2, 0);
+      scene.add(bench);
+
+      // ===== 真实情景铁架台（后置于实验台，铁夹从后向前精准夹持在距试管口约 1/3 处，绝不挡住下方酒精灯） =====
+      const castIronMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.48 });
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.78, roughness: 0.25 });
+      const rubberMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+
+      // 铁架台厚重铸铁底座（位于试管后下方 z = -1.25）
+      const standBase = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 1.45), castIronMat);
+      standBase.position.set(0.15, -1.94, -1.25);
+      scene.add(standBase);
+      // 底座立柱锁紧螺母座
+      const rodCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.22, 16), castIronMat);
+      rodCollar.position.set(0.15, -1.78, -1.55);
+      scene.add(rodCollar);
+      // 铁架台竖直钢杆（位于装置后方 z = -1.55）
+      const standRod = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 4.7, 16), steelMat);
+      standRod.position.set(0.15, 0.45, -1.55);
+      scene.add(standRod);
+      // 十字夹（Bosshead）
+      const bosshead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.34), castIronMat);
+      bosshead.position.set(0.15, 0.95, -1.55);
+      scene.add(bosshead);
+      // 十字夹旋钮
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.18, 12), steelMat);
+      knob.rotation.x = Math.PI / 2;
+      knob.position.set(0.15, 0.95, -1.78);
+      scene.add(knob);
+      // 铁夹横臂（沿 +Z 方向向前伸出至试管处）
+      const clampArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.15, 12), steelMat);
+      clampArm.rotation.x = Math.PI / 2;
+      clampArm.position.set(0.15, 0.95, -0.98);
+      scene.add(clampArm);
+      // 铁夹双瓣弧形夹爪（紧夹在距试管口约 1/3 处，x = 0.15）
+      const jawUpper = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 10, 20, Math.PI * 1.15), rubberMat);
+      jawUpper.rotation.y = Math.PI / 2;
+      jawUpper.rotation.z = -0.25;
+      jawUpper.position.set(0.15, 0.95, 0);
+      scene.add(jawUpper);
+      const jawLower = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 10, 20, Math.PI * 1.15), rubberMat);
+      jawLower.rotation.y = Math.PI / 2;
+      jawLower.rotation.z = Math.PI - 0.25;
+      jawLower.position.set(0.15, 0.95, 0);
+      scene.add(jawLower);
+
+      // ===== 硬质玻璃大试管（略向试管口倾斜，防冷凝水倒流） =====
+      const tubeGroup = new THREE.Group();
+      tubeGroup.position.set(-1.35, 1.02, 0);
+      tubeGroup.rotation.z = -0.045;
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe0f2fe, transparent: true, opacity: 0.3, roughness: 0.08, metalness: 0.08
+      });
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 4.9, 28, 1, true), glassMat);
+      tube.rotation.z = Math.PI / 2;
+      tubeGroup.add(tube);
+      const tubeEnd = new THREE.Mesh(new THREE.SphereGeometry(0.43, 20, 16), glassMat);
+      tubeEnd.position.set(-2.45, 0, 0);
+      tubeGroup.add(tubeEnd);
+
+      // 湿棉花（位于试管底部最左侧）
+      const cotton = new THREE.Mesh(
+        new THREE.SphereGeometry(0.35, 18, 14),
+        new THREE.MeshStandardMaterial({ color: 0x60a5fa, roughness: 0.92 })
+      );
+      cotton.scale.set(1.35, 0.88, 0.88);
+      cotton.position.set(-1.75, 0, 0);
+      tubeGroup.add(cotton);
+
+      // 还原铁粉（位于试管中段，加热逐渐变为纯黑 Fe3O4）
+      const ironMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, metalness: 0.45 });
+      const ironPile = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.2, 18), ironMat);
+      ironPile.rotation.z = Math.PI / 2;
+      ironPile.scale.set(0.65, 1, 0.9);
+      ironPile.position.set(0.35, -0.2, 0);
+      tubeGroup.add(ironPile);
+      steam3D.ironMesh = ironPile;
+
+      // 橡皮塞
+      const stopper = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.39, 0.4, 20),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.82 })
+      );
+      stopper.rotation.z = Math.PI / 2;
+      stopper.position.set(2.45, 0, 0);
+      tubeGroup.add(stopper);
+      scene.add(tubeGroup);
+
+      // ===== 导气管（弯管从橡皮塞引出，伸入右侧肥皂液液面下） =====
+      const pipeCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(1.2, 0.91, 0),
+        new THREE.Vector3(2.75, 0.91, 0),
+        new THREE.Vector3(3.1, 0.62, 0),
+        new THREE.Vector3(3.1, -1.62, 0)
+      ]);
+      const pipe = new THREE.Mesh(
+        new THREE.TubeGeometry(pipeCurve, 28, 0.06, 12, false),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.78 })
+      );
+      scene.add(pipe);
+
+      // ===== 加热源 ①：湿棉花下方普通酒精灯（先点燃，产生水蒸气） =====
+      const cottonLampGlass = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.48, 0.72, 20),
+        new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, roughness: 0.15 })
+      );
+      cottonLampGlass.position.set(-3.05, -1.66, 0);
+      scene.add(cottonLampGlass);
+      const cottonAlcohol = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.43, 0.38, 18),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 })
+      );
+      cottonAlcohol.position.set(-3.05, -1.8, 0);
+      scene.add(cottonAlcohol);
+      const cottonNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.25, 14), steelMat);
+      cottonNeck.position.set(-3.05, -1.18, 0);
+      scene.add(cottonNeck);
+      const cottonWick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      cottonWick.position.set(-3.05, -1.0, 0);
+      scene.add(cottonWick);
+
+      const cottonFlameOuter = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18, 0.72, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.85 })
+      );
+      cottonFlameOuter.position.set(-3.05, -0.58, 0);
+      cottonFlameOuter.visible = false;
+      scene.add(cottonFlameOuter);
+      steam3D.cottonFlameOuter = cottonFlameOuter;
+
+      const cottonFlameInner = new THREE.Mesh(
+        new THREE.ConeGeometry(0.09, 0.42, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      cottonFlameInner.position.set(-3.05, -0.68, 0);
+      cottonFlameInner.visible = false;
+      scene.add(cottonFlameInner);
+      steam3D.cottonFlameInner = cottonFlameInner;
+
+      // ===== 加热源 ②：铁粉下方加网罩酒精喷灯（后点燃，提供高温） =====
+      const lampBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.44, 0.52, 0.92, 20),
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.55, roughness: 0.3 })
+      );
+      lampBody.position.set(-0.95, -1.56, 0);
+      scene.add(lampBody);
+      const lampNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.46, 14), steelMat);
+      lampNozzle.position.set(-0.95, -0.92, 0);
+      scene.add(lampNozzle);
+      // 金属防风聚热网罩（指示高温加热）
+      const windMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.26, 0.56, 14, 1, true),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, wireframe: true, transparent: true, opacity: 0.55 })
+      );
+      windMesh.position.set(-0.95, -0.42, 0);
+      scene.add(windMesh);
+
+      const flameOuter = new THREE.Mesh(
+        new THREE.ConeGeometry(0.24, 1.05, 16),
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+      );
+      flameOuter.position.set(-0.95, -0.18, 0);
+      flameOuter.visible = false;
+      scene.add(flameOuter);
+      steam3D.flameMesh = flameOuter;
+
+      const flameInner = new THREE.Mesh(
+        new THREE.ConeGeometry(0.13, 0.62, 14),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      flameInner.position.set(-0.95, -0.32, 0);
+      flameInner.visible = false;
+      scene.add(flameInner);
+      steam3D.flameInner = flameInner;
+
+      // ===== 右侧肥皂液蒸发皿 + 清晰可见的液面肥皂泡簇 + 升空肥皂泡 =====
+      const dish = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.45, 1.02, 0.7, 28, 1, true),
+        new THREE.MeshPhysicalMaterial({ color: 0xf1f5f9, transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+      );
+      dish.position.set(3.2, -1.66, 0);
+      scene.add(dish);
+      const dishBottom = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.02, 1.02, 0.06, 28),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3 })
+      );
+      dishBottom.position.set(3.2, -1.98, 0);
+      scene.add(dishBottom);
+      const soapWater = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.32, 0.98, 0.45, 28),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.58, roughness: 0.12 })
+      );
+      soapWater.position.set(3.2, -1.75, 0);
+      scene.add(soapWater);
+
+      // 肥皂液面鼓起的晶莹泡沫簇（反应进行时清晰可见）
+      const soapBubbleMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe0f2fe,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.22,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.05,
+        metalness: 0.12
+      });
+      // 肥皂液表面密集聚集的 40 个多层肥皂泡簇（先在容器表面聚集成堆，再陆续脱离上升！）
+      for (let i = 0; i < 40; i++) {
+        const layer = i < 20 ? 0 : (i < 33 ? 1 : 2);
+        const angle = (i * 2.39996) % (Math.PI * 2); // 黄金角均匀密铺
+        const maxR = layer === 0 ? 1.02 : (layer === 1 ? 0.68 : 0.34);
+        const dist = Math.sqrt(((i % 20) + 0.5) / 20) * maxR;
+        const bx = 3.2 + Math.cos(angle) * dist;
+        const bz = Math.sin(angle) * dist;
+        const by = -1.46 + layer * 0.17 + (i % 3) * 0.025;
+        const radius = 0.12 + (i % 4) * 0.032;
+        const sb = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 14), soapBubbleMat);
+        sb.position.set(bx, by, bz);
+        sb.scale.set(0.01, 0.01, 0.01);
+        sb.visible = false;
+        scene.add(sb);
+        // threshold 控制由底向上逐层鼓起聚集的先后顺序
+        const threshold = (layer * 0.22) + (i % 10) * 0.028;
+        steam3D.surfaceBubbles.push({ mesh: sb, baseScale: 0.9 + (i % 3) * 0.12, phase: i * 0.65, threshold });
+      }
+
+      // 从肥皂泡簇顶部脱离并缓缓飘升的 18 个晶莹 3D H₂ 肥皂泡
+      for (let i = 0; i < 18; i++) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(0.15 + (i % 4) * 0.04, 16, 16), soapBubbleMat);
+        b.position.set(3.2 + (Math.random() - 0.5) * 0.72, -1.05 + i * 0.22, (Math.random() - 0.5) * 0.55);
+        b.visible = false;
+        scene.add(b);
+        steam3D.bubbles.push({ mesh: b, speed: 0.017 + Math.random() * 0.013, phase: Math.random() * 6 });
+      }
+
+      // 水蒸气白色微粒流（从湿棉花飘向铁粉）
+      const steamMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72 });
+      for (let i = 0; i < 12; i++) {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), steamMat);
+        sp.visible = false;
+        scene.add(sp);
+        steam3D.steamParticles.push({ mesh: sp, t: i / 12 });
+      }
+
+      // 3D 燃着的火柴（点击“点燃肥皂泡验 H₂”时伸向肥皂泡触发爆鸣）
+      const matchGroup = new THREE.Group();
+      const stick = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.06, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 })
+      );
+      stick.position.set(0.55, 0, 0);
+      matchGroup.add(stick);
+      const matchHead = new THREE.Mesh(
+        new THREE.SphereGeometry(0.075, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c })
+      );
+      matchGroup.add(matchHead);
+      const matchFlame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.1, 0.3, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
+      );
+      matchFlame.position.set(0, 0.18, 0);
+      matchGroup.add(matchFlame);
+      matchGroup.position.set(3.4, 0.55, 0.15);
+      matchGroup.rotation.z = 0.25;
+      matchGroup.visible = false;
+      scene.add(matchGroup);
+      steam3D.matchGroup = matchGroup;
+
+      // 点燃肥皂泡爆鸣闪光球（淡蓝外晕+亮黄爆鸣芯）
+      const flashMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.75, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0 })
+      );
+      flashMesh.position.set(3.2, 0.6, 0);
+      scene.add(flashMesh);
+      steam3D.flashMesh = flashMesh;
+
+      // 鼠标拖拽：支持 360° 旋转 + 上下左右自由平移（右键/中键/Shift+左键，或切换为“左键平移”模式）+ 滚轮缩放
+      const dom = renderer.domElement;
+      dom.addEventListener('contextmenu', (e) => e.preventDefault());
+      dom.addEventListener('pointerdown', (e) => {
+        steam3D.orbit.dragging = true;
+        steam3D.orbit.lastX = e.clientX;
+        steam3D.orbit.lastY = e.clientY;
+        e.preventDefault();
+        // 支持 Ctrl+左键、Cmd+左键、Shift+左键、右键、中键，或点击“平移模式”后直接左键上下左右自由平移！
+        const isPan = (e.button === 2 || e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey || steam3D.controlMode === 'pan');
+        steam3D.orbit.dragMode = isPan ? 'pan' : 'rotate';
+      });
+      window.addEventListener('pointerup', () => { steam3D.orbit.dragging = false; });
+      window.addEventListener('pointermove', (e) => {
+        if (!steam3D.orbit.dragging) return;
+        const dx = e.clientX - steam3D.orbit.lastX;
+        const dy = e.clientY - steam3D.orbit.lastY;
+        steam3D.orbit.lastX = e.clientX;
+        steam3D.orbit.lastY = e.clientY;
+
+        if (steam3D.orbit.dragMode === 'pan') {
+          // 沿当前相机屏幕右方向与上方向平滑平移，大范围自由定位实验装置
+          const panSpeed = steam3D.orbit.radius * 0.0017;
+          const forward = new THREE.Vector3();
+          camera.getWorldDirection(forward);
+          const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+          const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+          steam3D.orbit.targetX = Math.max(-12, Math.min(12, steam3D.orbit.targetX - right.x * dx * panSpeed + up.x * dy * panSpeed));
+          steam3D.orbit.targetY = Math.max(-8, Math.min(8, steam3D.orbit.targetY - right.y * dx * panSpeed + up.y * dy * panSpeed));
+          steam3D.orbit.targetZ = Math.max(-10, Math.min(10, steam3D.orbit.targetZ - right.z * dx * panSpeed + up.z * dy * panSpeed));
+        } else {
+          steam3D.orbit.theta -= dx * 0.008;
+          steam3D.orbit.phi = Math.max(0.28, Math.min(1.54, steam3D.orbit.phi - dy * 0.006));
+        }
+      });
+      dom.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        steam3D.orbit.radius = Math.max(4.5, Math.min(34.0, steam3D.orbit.radius + e.deltaY * 0.01));
+      }, { passive: false });
+
+      window.addEventListener('resize', () => {
+        if (steam3D.inited) initOrResizeSteam3D();
+      });
+
+      steam3D.scene = scene;
+      steam3D.camera = camera;
+      steam3D.renderer = renderer;
+      steam3D.inited = true;
+
+      let clock = 0;
+      function animate() {
+        steam3D.animId = requestAnimationFrame(animate);
+        clock += 0.04;
+        const o = steam3D.orbit;
+        camera.position.x = o.targetX + o.radius * Math.sin(o.phi) * Math.sin(o.theta);
+        camera.position.y = o.targetY + o.radius * Math.cos(o.phi) + 0.4;
+        camera.position.z = o.targetZ + o.radius * Math.sin(o.phi) * Math.cos(o.theta);
+        camera.lookAt(o.targetX, o.targetY, o.targetZ);
+
+        // 加热源①：湿棉花酒精灯
+        if (steam3D.cottonHeating) {
+          steam3D.cottonFlameOuter.visible = true;
+          steam3D.cottonFlameInner.visible = true;
+          steam3D.cottonFlameOuter.scale.set(1 + Math.sin(clock * 4.5) * 0.08, 1 + Math.cos(clock * 5) * 0.1, 1);
+          steam3D.cottonLight.intensity = 1.6 + Math.sin(clock * 5) * 0.25;
+          steam3D.steamParticles.forEach(p => {
+            p.mesh.visible = true;
+            p.t = (p.t + 0.015) % 1;
+            p.mesh.position.set(-3.1 + p.t * 3.1, 1.06 + Math.sin(p.t * 9) * 0.09, Math.sin(p.t * 7) * 0.09);
+          });
+        } else {
+          steam3D.cottonFlameOuter.visible = false;
+          steam3D.cottonFlameInner.visible = false;
+          steam3D.cottonLight.intensity = 0;
+          steam3D.steamParticles.forEach(p => p.mesh.visible = false);
+        }
+
+        // 加热源②：铁粉酒精喷灯
+        if (steam3D.heating) {
+          steam3D.flameMesh.visible = true;
+          steam3D.flameInner.visible = true;
+          steam3D.flameMesh.scale.set(1 + Math.sin(clock * 4) * 0.09, 1 + Math.cos(clock * 5.2) * 0.13, 1);
+          steam3D.flameLight.intensity = 2.4 + Math.sin(clock * 6) * 0.4;
+        } else {
+          steam3D.flameMesh.visible = false;
+          steam3D.flameInner.visible = false;
+          steam3D.flameLight.intensity = 0;
+        }
+
+        // 只有同时加热湿棉花（供水蒸气）和铁粉（高温）才持续反应：先在肥皂液表面聚集大量肥皂泡成堆，再陆续脱离飘升！
+        const reacting = steam3D.cottonHeating && steam3D.heating;
+        if (reacting) {
+          steam3D.ironMesh.material.color.lerp(new THREE.Color(0x09090b), 0.018);
+          steam3D.soapBuildup = Math.min(1, steam3D.soapBuildup + 0.0085);
+          steam3D.surfaceBubbles.forEach(sb => {
+            const localProgress = Math.max(0, Math.min(1, (steam3D.soapBuildup - sb.threshold) * 3.2));
+            if (localProgress > 0.02) {
+              sb.mesh.visible = true;
+              const s = localProgress * (sb.baseScale + Math.sin(clock * 2.2 + sb.phase) * 0.09);
+              sb.mesh.scale.set(s, s, s);
+            } else {
+              sb.mesh.visible = false;
+            }
+          });
+          // 等容器表面先聚集出丰满的肥皂泡簇后，再让气泡陆续向上飘升！
+          if (steam3D.soapBuildup >= 0.62) {
+            steam3D.bubbles.forEach(b => {
+              b.mesh.visible = true;
+              b.mesh.position.y += b.speed;
+              b.mesh.position.x += Math.sin(clock * 1.3 + b.phase) * 0.006;
+              if (b.mesh.position.y > 2.45) {
+                b.mesh.position.y = -1.02;
+                b.mesh.position.x = 3.2 + (Math.random() - 0.5) * 0.65;
+              }
+            });
+          } else {
+            steam3D.bubbles.forEach(b => b.mesh.visible = false);
+          }
+        } else {
+          steam3D.soapBuildup = Math.max(0, steam3D.soapBuildup - 0.02);
+          steam3D.surfaceBubbles.forEach(sb => {
+            if (steam3D.soapBuildup > sb.threshold) {
+              const s = Math.max(0.01, (steam3D.soapBuildup - sb.threshold) * 2.5 * sb.baseScale);
+              sb.mesh.visible = true;
+              sb.mesh.scale.set(s, s, s);
+            } else {
+              sb.mesh.visible = false;
+            }
+          });
+          steam3D.bubbles.forEach(b => b.mesh.visible = false);
+        }
+
+        // 点燃肥皂泡验 H₂ 动画（火柴伸入 + 爆鸣闪光）
+        if (steam3D.flashTimer > 0) {
+          steam3D.flashTimer -= 0.032;
+          steam3D.matchGroup.visible = steam3D.flashTimer > 0.15;
+          steam3D.flashMesh.material.opacity = Math.max(0, steam3D.flashTimer * 0.95);
+          const s = 1 + (1 - steam3D.flashTimer) * 1.5;
+          steam3D.flashMesh.scale.set(s, s, s);
+        } else {
+          steam3D.matchGroup.visible = false;
+          steam3D.flashMesh.material.opacity = 0;
+        }
+
+        renderer.render(scene, camera);
+      }
+      animate();
+    }
+
+    function updateSteam3DStatusText() {
+      const status = document.getElementById('steam-3d-status');
+      if (steam3D.cottonHeating && steam3D.heating) {
+        status.textContent = '✅ 正在高温反应：水蒸气通过炽热铁粉生成黑色 Fe₃O₄，肥皂液面鼓出并升起晶莹 H₂ 肥皂泡！';
+      } else if (steam3D.cottonHeating && !steam3D.heating) {
+        status.textContent = '💧 ① 湿棉花酒精灯已点燃：正在产生水蒸气排尽试管空气！请接着点击“② 点燃铁粉喷灯”。';
+      } else if (!steam3D.cottonHeating && steam3D.heating) {
+        status.textContent = '⚠️ 仅加热了铁粉：尚未产生水蒸气！请先点击“① 点燃棉花酒精灯”提供水蒸气。';
+      } else {
+        status.textContent = '操作顺序：① 先点燃湿棉花酒精灯（产水蒸气排空气） → ② 再点燃铁粉喷灯 → ③ 点燃肥皂泡验 H₂';
+      }
+    }
+
+    function toggleCottonLamp() {
+      steam3D.cottonHeating = !steam3D.cottonHeating;
+      const btn = document.getElementById('btn-cotton-lamp');
+      if (steam3D.cottonHeating) {
+        btn.textContent = '⏹ 熄灭棉花酒精灯';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold shadow transition';
+      } else {
+        btn.textContent = '🔥 ① 点燃棉花酒精灯';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow transition';
+      }
+      updateSteam3DStatusText();
+    }
+
+    function toggleSteam3DHeating() {
+      if (!steam3D.heating && !steam3D.cottonHeating) {
+        showToast('⚠️ 规范操作提示：应先点燃①湿棉花酒精灯产生水蒸气排尽空气，再点燃②铁粉喷灯！', '⚠️');
+      }
+      steam3D.heating = !steam3D.heating;
+      const btn = document.getElementById('btn-steam-heat');
+      if (steam3D.heating) {
+        btn.textContent = '⏹ 熄灭铁粉喷灯';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold shadow transition';
+      } else {
+        btn.textContent = '🔥 ② 点燃铁粉喷灯';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow transition';
+      }
+      updateSteam3DStatusText();
+    }
+
+    function igniteHydrogenBubbles() {
+      if (!steam3D.cottonHeating || !steam3D.heating) {
+        showToast('请先依次点燃①湿棉花酒精灯和②铁粉喷灯，待肥皂液冒出 H₂ 肥皂泡后再用火柴点燃检验！', '🫧');
+        return;
+      }
+      steam3D.flashTimer = 1.0;
+      showToast('💥 啪！燃着的火柴引燃上升的肥皂泡，发出清脆爆鸣声并见淡蓝色火焰 → 证实生成 H₂！', '💥');
+    }
+
+    function zoomSteam3D(delta) {
+      steam3D.orbit.radius = Math.max(4.5, Math.min(34.0, steam3D.orbit.radius + delta));
+    }
+
+    function toggleSteam3DControlMode() {
+      steam3D.controlMode = steam3D.controlMode === 'rotate' ? 'pan' : 'rotate';
+      const btn = document.getElementById('btn-steam-ctrl-mode');
+      const container = document.getElementById('three-steam-container');
+      if (steam3D.controlMode === 'pan') {
+        btn.textContent = '✋ 左键：上下左右平移';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-emerald-600/95 hover:bg-emerald-500 text-white text-xs font-bold border border-emerald-400/50 shadow transition';
+        if (container) container.style.cursor = 'move';
+        showToast('已切换为【平移模式】：按住鼠标左键即可上下左右自由拖动整个实验装置！', '✋');
+      } else {
+        btn.textContent = '🔄 左键旋转（Ctrl/右键平移）';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-500 text-white text-xs font-semibold border border-indigo-400/40 transition';
+        if (container) container.style.cursor = 'grab';
+        showToast('已切换为【旋转模式】：左键 360° 旋转，按住 Ctrl+左键 或 鼠标右键 仍可随时平移！', '🔄');
+      }
+    }
+
+    function resetSteam3DCamera() {
+      steam3D.orbit.theta = 0.22;
+      steam3D.orbit.phi = 1.32;
+      steam3D.orbit.radius = steam3D.fullscreen ? 14.8 : 12.2;
+      steam3D.orbit.targetX = 0.15;
+      steam3D.orbit.targetY = -0.25;
+      steam3D.orbit.targetZ = 0;
+    }
+
+    function toggleSteam3DFullscreen() {
+      const stage = document.getElementById('steam-3d-stage');
+      const canvasWrap = document.getElementById('steam-3d-canvas-wrap');
+      const btn = document.getElementById('btn-steam-fullscreen');
+      steam3D.fullscreen = !steam3D.fullscreen;
+      if (steam3D.fullscreen) {
+        document.body.style.overflow = 'hidden';
+        stage.className = 'fixed inset-0 z-50 flex flex-col bg-slate-950 transition-all';
+        canvasWrap.className = 'relative flex-1 min-h-0 w-full bg-gradient-to-b from-slate-900 to-slate-800 select-none';
+        btn.textContent = '✕ 退出全屏';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow border border-rose-400/40 transition';
+        steam3D.orbit.radius = Math.max(steam3D.orbit.radius, 14.8);
+      } else {
+        document.body.style.overflow = '';
+        stage.className = 'flex flex-col rounded-2xl overflow-hidden border border-slate-200 bg-slate-950 shadow-sm transition-all';
+        canvasWrap.className = 'relative w-full h-80 sm:h-96 bg-gradient-to-b from-slate-900 to-slate-800 select-none';
+        btn.textContent = '🔍 全屏放大';
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow border border-blue-400/40 transition';
+        steam3D.orbit.radius = Math.min(steam3D.orbit.radius, 12.2);
+      }
+      setTimeout(initOrResizeSteam3D, 40);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && steam3D.fullscreen) toggleSteam3DFullscreen();
+    });
+
+    // ==================== 2A. 刻蚀覆铜板交互动画 ====================
+    let pcbTimer = null;
+    function renderPcbEtch(val) {
+      document.getElementById('pcb-slider').value = val;
+      // 暴露铜箔逐渐透明溶解
+      const copperEl = document.getElementById('pcb-exposed-copper');
+      copperEl.setAttribute('opacity', Math.max(0, 0.95 - (val / 100) * 0.95).toFixed(2));
+
+      // 液体颜色从棕黄 (#f59e0b) 过渡到含过量 Fe³⁺ 的黄绿/棕绿色混合液（不会变成纯蓝绿！）
+      const r = Math.round(245 + (108 - 245) * (val / 100));
+      const g = Math.round(158 + (152 - 158) * (val / 100));
+      const b = Math.round(11 + (78 - 11) * (val / 100));
+      document.getElementById('pcb-liquid').setAttribute('fill', `rgb(${r},${g},${b})`);
+
+      // 渲染离子微粒：工业刻蚀 FeCl₃ 一定过量，刻蚀完成后溶液中必然仍含有 Fe³⁺！
+      const ionsLayer = document.getElementById('pcb-ions-layer');
+      const ionList = val < 25
+        ? [
+            { t: 'Fe³⁺', x: 75, y: 102, c: '#b45309' }, { t: 'Fe³⁺', x: 282, y: 102, c: '#b45309' },
+            { t: 'Fe³⁺', x: 80, y: 145, c: '#b45309' }, { t: 'Fe³⁺', x: 276, y: 145, c: '#b45309' },
+            { t: 'Fe³⁺', x: 78, y: 182, c: '#b45309' }, { t: 'Fe³⁺', x: 278, y: 182, c: '#b45309' }
+          ]
+        : (val < 75
+          ? [
+              { t: 'Fe³⁺', x: 74, y: 98, c: '#b45309' }, { t: 'Fe³⁺', x: 282, y: 98, c: '#b45309' },
+              { t: 'Fe²⁺', x: 80, y: 142, c: '#047857' }, { t: 'Cu²⁺', x: 276, y: 142, c: '#0369a1' },
+              { t: 'Fe³⁺', x: 78, y: 182, c: '#b45309' }, { t: 'Fe²⁺', x: 278, y: 182, c: '#047857' }
+            ]
+          : [
+              { t: 'Fe³⁺', x: 74, y: 98, c: '#b45309' }, { t: 'Fe³⁺', x: 282, y: 98, c: '#b45309' },
+              { t: 'Fe²⁺', x: 80, y: 142, c: '#047857' }, { t: 'Cu²⁺', x: 276, y: 142, c: '#0369a1' },
+              { t: 'Fe²⁺', x: 78, y: 182, c: '#047857' }, { t: 'Cu²⁺', x: 278, y: 182, c: '#0369a1' }
+            ]);
+
+      ionsLayer.innerHTML = ionList.map((ion, i) => `
+        <g class="ion-float" style="animation-delay:${i * 0.3}s">
+          <circle cx="${ion.x}" cy="${ion.y}" r="14" fill="#ffffff" fill-opacity="0.92" stroke="${ion.c}" stroke-width="1.6" />
+          <text x="${ion.x}" y="${ion.y + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="${ion.c}">${ion.t}</text>
+        </g>
+      `).join('');
+
+      const pctText = document.getElementById('pcb-progress-text');
+      const desc = document.getElementById('pcb-status-desc');
+      if (val < 15) {
+        pctText.textContent = `${val}% · 过量棕黄色 FeCl₃ 溶液`;
+        desc.textContent = '尚未刻蚀：覆铜板表面覆满铜箔，溶液中含大量过量棕黄色 Fe³⁺。';
+      } else if (val < 85) {
+        pctText.textContent = `${val}% · 正在刻蚀溶解铜箔（Fe³⁺ 过量）`;
+        desc.textContent = '反应进行中：未被保护的铜被 Fe³⁺ 氧化为 Cu²⁺ 进入溶液，受保护的铜电路逐渐显现！';
+      } else {
+        pctText.textContent = `${val}% · 刻蚀完成（含剩余 Fe³⁺、Fe²⁺、Cu²⁺）`;
+        desc.textContent = '刻蚀完成！因 FeCl₃ 必须过量才能确保暴露铜箔完全刻蚀，故废液中一定同时含有 Fe²⁺、Cu²⁺ 以及剩余的 Fe³⁺！';
+      }
+    }
+
+    function togglePcbAnim() {
+      const btn = document.getElementById('btn-pcb-play');
+      if (pcbTimer) {
+        clearInterval(pcbTimer);
+        pcbTimer = null;
+        btn.textContent = '▶ 播放刻蚀动画';
+        return;
+      }
+      let cur = Number(document.getElementById('pcb-slider').value);
+      if (cur >= 100) cur = 0;
+      btn.textContent = '⏸ 暂停刻蚀';
+      pcbTimer = setInterval(() => {
+        cur += 2;
+        if (cur >= 100) {
+          cur = 100;
+          clearInterval(pcbTimer);
+          pcbTimer = null;
+          btn.textContent = '▶ 重新播放';
+        }
+        renderPcbEtch(cur);
+      }, 65);
+    }
+
+    function resetPcbAnim() {
+      if (pcbTimer) { clearInterval(pcbTimer); pcbTimer = null; }
+      document.getElementById('btn-pcb-play').textContent = '▶ 播放刻蚀动画';
+      renderPcbEtch(0);
+    }
+
+    // ==================== 2B. 高考标准“叉形过滤分叉”工业流程 SVG 渲染 ====================
+    function setSepMethod(method) {
+      state.sepMethod = method;
+      const chemBtn = document.getElementById('sep-btn-chemical');
+      const physBtn = document.getElementById('sep-btn-physical');
+      const svg = document.getElementById('industrial-flow-svg');
+      const detail = document.getElementById('sep-method-detail');
+
+      if (method === 'chemical') {
+        chemBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm';
+        physBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+
+        // 标准叉形过滤分叉流程图（化学法：两次规范叉形过滤 + 滤液①②汇合再生 + 顶部闭环虚线）
+        svg.innerHTML = `
+          <defs>
+            <filter id="fl-shadow" x="-6%" y="-6%" width="112%" height="118%">
+              <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.08"/>
+            </filter>
+            <marker id="fl-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#334155"/></marker>
+            <marker id="fl-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#059669"/></marker>
+            <marker id="fl-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#d97706"/></marker>
+          </defs>
+          <!-- 顶部闭环再生虚线：再生 FeCl3 返回刻蚀 -->
+          <path d="M 974 84 L 974 22 L 85 22 L 85 112" fill="none" stroke="#d97706" stroke-width="1.9" stroke-dasharray="6 4" marker-end="url(#fl-amber)"/>
+          <rect x="440" y="10" width="210" height="22" rx="11" fill="#fef3c7" stroke="#f59e0b"/>
+          <text x="545" y="25" text-anchor="middle" font-size="10.5" font-weight="700" fill="#92400e">♻️ 闭环循环：返回刻蚀新覆铜板</text>
+
+          <!-- 节点1：刻蚀废液 -->
+          <rect x="14" y="116" width="142" height="72" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+          <text x="85" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">刻蚀废液</text>
+          <text x="85" y="159" text-anchor="middle" font-size="11" fill="#78350f">FeCl₂、CuCl₂</text>
+          <text x="85" y="175" text-anchor="middle" font-size="10.5" fill="#b45309">(含少量 FeCl₃)</text>
+
+          <!-- 箭头1：加过量铁粉 -->
+          <line x1="156" y1="152" x2="250" y2="152" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+          <rect x="165" y="122" width="76" height="22" rx="6" fill="#eff6ff" stroke="#3b82f6"/>
+          <text x="203" y="137" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">加过量铁粉</text>
+          <text x="203" y="168" text-anchor="middle" font-size="10" fill="#64748b">还原Fe³⁺、置换Cu</text>
+
+          <!-- 叉形分叉点 1（过滤①） -->
+          <rect x="254" y="134" width="54" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+          <text x="281" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">过滤①</text>
+
+          <!-- 叉形分叉连线①：上支→滤液①，下支→滤渣① -->
+          <path d="M 308 152 L 332 152 L 332 72 L 368 72" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#fl-green)"/>
+          <path d="M 308 152 L 332 152 L 332 232 L 368 232" fill="none" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+
+          <!-- 上支节点：滤液① -->
+          <rect x="372" y="46" width="136" height="52" rx="11" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+          <text x="440" y="68" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f46">滤液①</text>
+          <text x="440" y="86" text-anchor="middle" font-size="11" fill="#047857">FeCl₂ 溶液</text>
+
+          <!-- 下支节点：滤渣① -->
+          <rect x="372" y="206" width="136" height="52" rx="11" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+          <text x="440" y="228" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">滤渣①（固体）</text>
+          <text x="440" y="246" text-anchor="middle" font-size="11" fill="#334155">Cu 粉 + 过量 Fe 粉</text>
+
+          <!-- 滤渣① → 加足量稀盐酸 → 过滤② -->
+          <line x1="508" y1="232" x2="604" y2="232" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+          <rect x="515" y="202" width="82" height="22" rx="6" fill="#eef2ff" stroke="#6366f1"/>
+          <text x="556" y="217" text-anchor="middle" font-size="11" font-weight="700" fill="#4338ca">加足量稀盐酸</text>
+          <text x="556" y="248" text-anchor="middle" font-size="10" fill="#64748b">溶Fe留Cu</text>
+
+          <!-- 叉形分叉点 2（过滤②） -->
+          <rect x="608" y="214" width="54" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+          <text x="635" y="236" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">过滤②</text>
+
+          <!-- 叉形分叉连线②：上支→滤液②，下支→纯净铜粉 -->
+          <path d="M 662 232 L 684 232 L 684 166 L 714 166" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#fl-green)"/>
+          <path d="M 662 232 L 684 232 L 684 268 L 714 268" fill="none" stroke="#ea580c" stroke-width="2.2" marker-end="url(#fl-amber)"/>
+
+          <!-- 中支节点：滤液② -->
+          <rect x="718" y="142" width="122" height="48" rx="11" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+          <text x="779" y="163" text-anchor="middle" font-size="12" font-weight="700" fill="#065f46">滤液②</text>
+          <text x="779" y="180" text-anchor="middle" font-size="10.5" fill="#047857">FeCl₂ 溶液</text>
+
+          <!-- 下支终点：纯净铜粉 -->
+          <rect x="718" y="244" width="122" height="48" rx="11" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+          <text x="779" y="265" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">滤渣② → 回收</text>
+          <text x="779" y="282" text-anchor="middle" font-size="11" font-weight="700" fill="#c2410c">纯净铜粉 (Cu)</text>
+
+          <!-- 滤液① + 滤液② 合并 → 通入 Cl₂ → 再生 FeCl₃ -->
+          <path d="M 508 72 L 866 72 L 866 116" fill="none" stroke="#059669" stroke-width="2.2"/>
+          <path d="M 840 166 L 866 166 L 866 116" fill="none" stroke="#059669" stroke-width="2.2"/>
+          <circle cx="866" cy="116" r="5" fill="#059669"/>
+          <text x="690" y="64" text-anchor="middle" font-size="10.5" font-weight="600" fill="#047857">滤液① 与 滤液② 合并为 FeCl₂ 溶液</text>
+
+          <line x1="871" y1="116" x2="916" y2="116" stroke="#059669" stroke-width="2.4" marker-end="url(#fl-green)"/>
+          <text x="893" y="106" text-anchor="middle" font-size="10.5" font-weight="700" fill="#047857">通 Cl₂</text>
+
+          <!-- 最终节点：再生 FeCl₃ -->
+          <rect x="920" y="84" width="108" height="64" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+          <text x="974" y="108" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">♻️ 再生 FeCl₃</text>
+          <text x="974" y="126" text-anchor="middle" font-size="10.5" fill="#b45309">返回循环刻蚀</text>
+          <text x="974" y="140" text-anchor="middle" font-size="9.5" fill="#78350f">(2Fe²⁺+Cl₂→2Fe³⁺)</text>
+        `;
+
+        detail.innerHTML = `
+          <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-100">
+            <div class="font-bold text-blue-900 mb-1">1. 加过量铁粉：除 Fe³⁺ + 置换 Cu</div>
+            <p class="text-slate-700 leading-relaxed">先后发生 2Fe³⁺ + Fe = 3Fe²⁺ 与 Fe + Cu²⁺ = Fe²⁺ + Cu，保证铜离子完全沉淀且不引入新杂质。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100">
+            <div class="font-bold text-indigo-900 mb-1">2. 化学法（加盐酸再过滤）：提纯 Cu 并合并滤液</div>
+            <p class="text-slate-700 leading-relaxed">Fe + 2H⁺ = Fe²⁺ + H₂↑（Cu不溶），第二次叉形过滤得纯净铜粉与滤液②（FeCl₂），两份滤液合并大幅提高铁利用率！</p>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-100">
+            <div class="font-bold text-amber-900 mb-1">3. 氧化再生：绿色循环刻蚀</div>
+            <p class="text-slate-700 leading-relaxed">合并后的 FeCl₂ 溶液通入 Cl₂（或加 H₂O₂ + HCl）氧化为 FeCl₃，重新用于刻蚀覆铜板。</p>
+          </div>
+        `;
+      } else {
+        physBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-blue-700 shadow-sm';
+        chemBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+
+        // 标准叉形过滤分叉流程图（物理法：磁铁磁选）
+        svg.innerHTML = `
+          <defs>
+            <marker id="fl-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#334155"/></marker>
+            <marker id="fl-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#059669"/></marker>
+            <marker id="fl-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#2563eb"/></marker>
+            <marker id="fl-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 1.5 L9 5 L0 8.5 z" fill="#ea580c"/></marker>
+          </defs>
+
+          <rect x="14" y="116" width="142" height="72" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+          <text x="85" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">刻蚀废液</text>
+          <text x="85" y="159" text-anchor="middle" font-size="11" fill="#78350f">FeCl₂、CuCl₂</text>
+          <text x="85" y="175" text-anchor="middle" font-size="10.5" fill="#b45309">(含少量 FeCl₃)</text>
+
+          <line x1="156" y1="152" x2="250" y2="152" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+          <rect x="165" y="122" width="76" height="22" rx="6" fill="#eff6ff" stroke="#3b82f6"/>
+          <text x="203" y="137" text-anchor="middle" font-size="11" font-weight="700" fill="#1d4ed8">加过量铁粉</text>
+
+          <rect x="254" y="134" width="54" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+          <text x="281" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">过滤</text>
+
+          <!-- 叉形分叉① -->
+          <path d="M 308 152 L 332 152 L 332 76 L 368 76" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#fl-green)"/>
+          <path d="M 308 152 L 332 152 L 332 226 L 368 226" fill="none" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+
+          <rect x="372" y="50" width="144" height="52" rx="11" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+          <text x="444" y="72" text-anchor="middle" font-size="12.5" font-weight="700" fill="#065f46">滤液（液相）</text>
+          <text x="444" y="90" text-anchor="middle" font-size="11" fill="#047857">纯净 FeCl₂ 溶液</text>
+
+          <!-- 滤液直接氧化再生 -->
+          <line x1="516" y1="76" x2="880" y2="76" stroke="#059669" stroke-width="2.3" marker-end="url(#fl-green)"/>
+          <rect x="650" y="52" width="106" height="22" rx="6" fill="#ecfdf5" stroke="#059669"/>
+          <text x="703" y="67" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">通 Cl₂ / H₂O₂+HCl</text>
+
+          <rect x="884" y="44" width="136" height="64" rx="12" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+          <text x="952" y="68" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">♻️ 再生 FeCl₃</text>
+          <text x="952" y="86" text-anchor="middle" font-size="10.5" fill="#b45309">返回循环刻蚀</text>
+
+          <!-- 滤渣 → 磁铁磁选叉形分叉 -->
+          <rect x="372" y="200" width="144" height="52" rx="11" fill="#f8fafc" stroke="#475569" stroke-width="2"/>
+          <text x="444" y="222" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">滤渣（干燥固体）</text>
+          <text x="444" y="240" text-anchor="middle" font-size="11" fill="#334155">Cu 粉 + 过量 Fe 粉</text>
+
+          <line x1="516" y1="226" x2="594" y2="226" stroke="#334155" stroke-width="2.2" marker-end="url(#fl-arrow)"/>
+          <rect x="598" y="206" width="76" height="40" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8"/>
+          <text x="636" y="230" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">🧲 磁选</text>
+
+          <!-- 磁选叉形分叉 -->
+          <path d="M 674 226 L 700 226 L 700 176 L 736 176" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#fl-blue)"/>
+          <path d="M 674 226 L 700 226 L 700 266 L 736 266" fill="none" stroke="#ea580c" stroke-width="2.2" marker-end="url(#fl-amber)"/>
+
+          <rect x="740" y="152" width="154" height="48" rx="11" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+          <text x="817" y="173" text-anchor="middle" font-size="12" font-weight="700" fill="#1e40af">磁铁吸出：铁粉 (Fe)</text>
+          <text x="817" y="190" text-anchor="middle" font-size="10.5" fill="#2563eb">♻️ 返回第一步循环利用</text>
+          <!-- 磁选铁粉闭环虚线返回第一步 -->
+          <path d="M 817 152 L 817 120 L 203 120 L 203 122" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#fl-blue)"/>
+
+          <rect x="740" y="242" width="154" height="48" rx="11" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+          <text x="817" y="263" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">剩余固体：回收产物</text>
+          <text x="817" y="280" text-anchor="middle" font-size="11" font-weight="700" fill="#c2410c">纯净铜粉 (Cu)</text>
+        `;
+
+        detail.innerHTML = `
+          <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-100">
+            <div class="font-bold text-blue-900 mb-1">1. 物理法原理（磁选法）</div>
+            <p class="text-slate-700 leading-relaxed">利用<strong>铁粉能被磁铁吸引而铜粉不能</strong>的物理性质直接分离，过程无化学消耗、无氢气安全隐患。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100">
+            <div class="font-bold text-indigo-900 mb-1">2. 物理法 vs 化学法对比</div>
+            <p class="text-slate-700 leading-relaxed">物理磁选节能环保、铁粉直接回收；若滤渣潮湿结块或夹杂紧密，则工业/实验室常改用稀盐酸溶解法提纯更彻底。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-100">
+            <div class="font-bold text-amber-900 mb-1">3. 混合液除 Fe³⁺ 通法</div>
+            <p class="text-slate-700 leading-relaxed">无论是刻蚀废液还是实验室 FeCl₂ 除杂，向含 Fe³⁺ 溶液加<strong>过量铁粉后过滤</strong>都是标准满分答案！</p>
+          </div>
+        `;
+      }
+    }
+
+    // ==================== 专题三：强者优先烧杯可视化实验渲染 ====================
+    function selectRedoxScenario(idx) {
+      state.redoxScenario = idx;
+      document.getElementById('sc-slider').value = 30;
+      renderRedoxSimulator();
+    }
+
+    function renderRedoxSimulator() {
+      const sc = REDOX_SCENARIOS[state.redoxScenario];
+      const val = Number(document.getElementById('sc-slider').value);
+      document.getElementById('sc-slider-pct').textContent = `${val}%`;
+
+      REDOX_SCENARIOS.forEach((item, idx) => {
+        const btn = document.getElementById(`sc-btn-${idx}`);
+        if (!btn) return;
+        btn.textContent = item.btn;
+        btn.className = idx === state.redoxScenario
+          ? 'sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-blue-600 text-white shadow-sm'
+          : 'sc-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-white border border-slate-200 text-slate-700 hover:bg-slate-100';
+      });
+
+      let phaseIdx = 0;
+      if (val >= 85) phaseIdx = 3;
+      else if (val >= 55) phaseIdx = 2;
+      else if (val >= 42) phaseIdx = 1;
+      else phaseIdx = 0;
+
+      const phase = sc.phases[phaseIdx];
+      document.getElementById('sc-reagent-label').textContent = sc.reagentLabel;
+      document.getElementById('sc-phase-badge').textContent = phase.badge;
+      document.getElementById('sc-rule-text').innerHTML = sc.rule;
+
+      // 渲染 2D 可视化实验烧杯（固体 + 液体 + 离子 + 气泡）
+      const ionColors = {
+        'Fe³⁺': '#b45309', 'Fe²⁺': '#047857', 'Cu²⁺': '#0369a1',
+        'I⁻': '#6b21a8', 'I₂': '#854d0e', 'Br⁻': '#be123c', 'Br₂': '#c2410c',
+        'H⁺': '#334155', 'Cl⁻': '#475569'
+      };
+      const ionPositions = [{ x: 112, y: 122 }, { x: 170, y: 148 }, { x: 228, y: 118 }];
+      const ionsSVG = phase.ions.map((ion, idx) => {
+        const p = ionPositions[idx % ionPositions.length];
+        const col = ionColors[ion] || '#334155';
+        return `
+          <g class="ion-float" style="animation-delay:${idx * 0.4}s">
+            <circle cx="${p.x}" cy="${p.y}" r="16" fill="#ffffff" fill-opacity="0.9" stroke="${col}" stroke-width="1.8" />
+            <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${col}">${ion}</text>
+          </g>
+        `;
+      }).join('');
+
+      // 底部固体层（Cu 紫红色颗粒 / Fe 灰黑色颗粒）
+      let solidsSVG = '';
+      if (phase.solids.includes('Cu')) {
+        solidsSVG += `
+          <ellipse cx="148" cy="196" rx="34" ry="8" fill="#c2410c" opacity="0.92" />
+          <text x="148" y="199" text-anchor="middle" font-size="9" font-weight="700" fill="#fff7ed">紫红色 Cu 粉</text>
+        `;
+      }
+      if (phase.solids.includes('Fe')) {
+        const cx = phase.solids.includes('Cu') ? 212 : 170;
+        solidsSVG += `
+          <ellipse cx="${cx}" cy="196" rx="28" ry="7.5" fill="#334155" opacity="0.95" />
+          <text x="${cx}" y="199" text-anchor="middle" font-size="9" font-weight="700" fill="#f8fafc">过量 Fe 粉</text>
+        `;
+      }
+
+      // H2 气泡层
+      const bubblesSVG = phase.gas ? `
+        <circle class="bubble-anim" cx="152" cy="182" r="4.5" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
+        <circle class="bubble-anim" style="animation-delay:0.5s" cx="172" cy="184" r="5.5" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
+        <circle class="bubble-anim" style="animation-delay:1.0s" cx="192" cy="180" r="4" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
+        <text x="170" y="76" text-anchor="middle" font-size="11" font-weight="700" fill="#0369a1">↑ 冒出 H₂ 气泡！</text>
+      ` : '';
+
+      // 顶部加入试剂示意（铁粉下落 vs 导气管通入 Cl2）
+      const topReagentSVG = sc.reagentType === 'solid-fe'
+        ? `<rect x="145" y="10" width="50" height="22" rx="6" fill="#eff6ff" stroke="#2563eb" /><text x="170" y="25" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">加 Fe 粉</text>
+           <circle cx="164" cy="44" r="2.5" fill="#334155"/><circle cx="174" cy="52" r="2.5" fill="#334155"/><circle cx="169" cy="60" r="2.5" fill="#334155"/>`
+        : `<path d="M 110 18 L 165 18 Q 170 18 170 25 L 170 155" fill="none" stroke="#64748b" stroke-width="4" stroke-linecap="round"/>
+           <rect x="64" y="8" width="58" height="20" rx="6" fill="#fef9c3" stroke="#ca8a04"/><text x="93" y="22" text-anchor="middle" font-size="10" font-weight="700" fill="#854d0e">通 Cl₂ →</text>`;
+
+      document.getElementById('redox-beaker-svg').innerHTML = `
+        ${topReagentSVG}
+        <!-- 烧杯液体 -->
+        <rect x="74" y="88" width="192" height="118" rx="8" fill="${phase.liqColor}" fill-opacity="${phase.liqAlpha}" />
+        <!-- 液面高光 -->
+        <ellipse cx="170" cy="88" rx="96" ry="7" fill="${phase.liqColor}" fill-opacity="0.48" />
+        <!-- 烧杯玻璃壁 -->
+        <path d="M 68 48 L 74 200 Q 74 210 86 210 L 254 210 Q 266 210 266 200 L 272 48" fill="none" stroke="#475569" stroke-width="3.2" stroke-linecap="round" />
+        <line x1="62" y1="48" x2="76" y2="48" stroke="#475569" stroke-width="3.2" stroke-linecap="round" />
+        ${ionsSVG}
+        ${solidsSVG}
+        ${bubblesSVG}
+      `;
+
+      const step1Active = phaseIdx <= 1;
+      const step2Active = phaseIdx >= 2;
+
+      document.getElementById('sc-output-panel').innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="p-3 rounded-xl border-2 transition ${step1Active ? 'bg-rose-50 border-rose-400 shadow-sm' : 'bg-slate-50 border-slate-200 opacity-75'}">
+            <div class="text-xs font-bold ${step1Active ? 'text-rose-800' : 'text-slate-600'}">${sc.step1Title} ${phaseIdx >= 1 ? '✅' : '⏳'}</div>
+            <div class="mt-1.5 font-mono text-xs sm:text-sm font-bold text-slate-900">${formatEquationHTML(sc.step1Eq)}</div>
+          </div>
+          <div class="p-3 rounded-xl border-2 transition ${step2Active ? 'bg-blue-50 border-blue-400 shadow-sm' : 'bg-slate-50 border-slate-200 opacity-55'}">
+            <div class="text-xs font-bold ${step2Active ? 'text-blue-800' : 'text-slate-500'}">${sc.step2Title} ${phaseIdx === 3 ? '✅' : (phaseIdx === 2 ? '⏳' : '🔒 未开始')}</div>
+            <div class="mt-1.5 font-mono text-xs sm:text-sm font-bold text-slate-900">${formatEquationHTML(sc.step2Eq)}</div>
+          </div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-900 text-slate-100 text-xs space-y-1.5 leading-relaxed">
+          <div><span class="text-amber-300 font-bold">当前现象与进程：</span>${phase.status}</div>
+          <div><span class="text-emerald-300 font-bold">体系成分诊断：</span>${phase.ionsText}</div>
+        </div>
+      `;
+    }
+
+    // ==================== 模块 3/4/5 渲染 ====================
+    function renderEquationsTable() {
+      const keyword = (document.getElementById('eq-search-input')?.value || '').trim().toLowerCase();
+      const tbody = document.getElementById('equations-tbody');
+      const filtered = EQUATIONS_DB.filter(item =>
+        item.path.toLowerCase().includes(keyword) || item.type.toLowerCase().includes(keyword) ||
+        item.eq.toLowerCase().includes(keyword) || item.note.toLowerCase().includes(keyword)
+      );
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400 text-sm">没有找到包含“${keyword}”的方程式</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map(item => {
+        const tagColor = item.type === '铁三角' ? 'bg-amber-100 text-amber-800' : (item.type === '氧化还原' ? 'bg-rose-100 text-rose-800' : 'bg-sky-100 text-sky-800');
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">${item.path}</td>
+            <td class="py-3 px-4 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md text-xs font-semibold ${tagColor}">${item.type}</span></td>
+            <td class="py-3.5 px-4 font-mono text-xs sm:text-sm text-indigo-950 font-medium leading-loose">${formatEquationHTML(item.eq)}</td>
+            <td class="py-3 px-4 text-xs text-slate-600 leading-relaxed">${item.note}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderColorCards() {
+      document.getElementById('color-cards-grid').innerHTML = COLOR_CARDS.map(card => `
+        <div class="rounded-2xl border border-slate-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col">
+          <div class="h-16 flex items-center justify-center font-bold text-xs px-2 text-center border-b border-slate-100" style="background:${card.hex}; color:${card.textDark ? '#1e293b' : '#ffffff'}">${card.colorName}</div>
+          <div class="p-3 bg-white flex-1">
+            <div class="font-bold text-sm text-slate-900">${card.formula}</div>
+            <div class="text-xs text-slate-500 mt-1 leading-snug">${card.note}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderQuiz() {
+      const container = document.getElementById('quiz-container');
+      let correctCount = 0;
+      container.innerHTML = QUIZ_QUESTIONS.map((item, idx) => {
+        const chosen = state.quizAnswers[idx];
+        const isAnswered = chosen !== undefined;
+        const isCorrect = chosen === item.answer;
+        if (isAnswered && isCorrect) correctCount++;
+        return `
+          <div class="py-5">
+            <h3 class="text-sm sm:text-base font-bold text-slate-900 mb-3 leading-snug">${item.q}</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${item.options.map((opt, optIdx) => {
+                let btnClass = 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-blue-50 hover:border-blue-300';
+                if (isAnswered) {
+                  if (optIdx === item.answer) btnClass = 'bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold ring-1 ring-emerald-500';
+                  else if (optIdx === chosen && chosen !== item.answer) btnClass = 'bg-rose-50 border-rose-400 text-rose-900';
+                  else btnClass = 'bg-slate-50 border-slate-200 text-slate-400';
+                }
+                return `<button onclick="answerQuiz(${idx}, ${optIdx})" ${isAnswered ? 'disabled' : ''} class="text-left px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm transition ${btnClass}">${opt}</button>`;
+              }).join('')}
+            </div>
+            ${isAnswered ? `<div class="mt-3 p-3 rounded-xl text-xs sm:text-sm leading-relaxed ${isCorrect ? 'bg-emerald-50 text-emerald-900 border border-emerald-200' : 'bg-rose-50 text-rose-900 border border-rose-200'}"><strong>${isCorrect ? '✅ 回答正确！' : '❌ 回答有误！'}</strong> ${item.explanation}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+      document.getElementById('quiz-score-badge').textContent = `得分：${correctCount} / ${QUIZ_QUESTIONS.length}`;
+    }
+
+    function answerQuiz(qIndex, optionIndex) {
+      if (state.quizAnswers[qIndex] !== undefined) return;
+      state.quizAnswers[qIndex] = optionIndex;
+      renderQuiz();
+    }
+
+    function resetQuiz() {
+      state.quizAnswers = {};
+      renderQuiz();
+      showToast('自测题已重置，加油！', '📝');
+    }
+
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+    window.addEventListener('resize', () => { if (state.activeTab === 'experiments') initOrResizeSteam3D(); });
+
+    // ==================== 页面初始化 ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        document.getElementById('steam-eq-box').innerHTML = formatEquationHTML('3Fe + 4H₂O(g) ===(高温) Fe₃O₄ + 4H₂');
+        document.getElementById('save-fe2-eq').innerHTML = formatEquationHTML('2Fe³⁺ + Fe = 3Fe²⁺');
+        updateStageUI();
+        renderSVGDiagram();
+        renderDetailPanel();
+        renderQuickNodePills();
+        renderPcbEtch(0);
+        setSepMethod('chemical');
+        renderRedoxSimulator();
+        renderEquationsTable();
+        renderColorCards();
+        renderQuiz();
+      } catch (err) {
+        console.error('初始化失败:', err);
+        showToast('页面初始化遇到一点问题，请刷新重试。', '⚠️');
+      }
+    });
+  </script>
+</body>
+</html>
